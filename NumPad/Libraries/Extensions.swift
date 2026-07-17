@@ -164,7 +164,7 @@ enum FreePackClaimUI {
 
         let alert = UIAlertController(
             title: String(format: NSLocalizedString("Claim %@ as your free pack?", comment: "Free-pack claim alert title; placeholder is the pack name"), pack.name),
-            message: NSLocalizedString("One pack is on us — yours to keep, forever. This choice can't be changed later.", comment: "Free-pack claim alert message stating the one-time permanent policy"),
+            message: NSLocalizedString("One pack is on us — yours to keep, forever. Want more later? Buy any pack anytime, or go Pro once for every current and future pack plus the fully customizable keyboard.", comment: "Free-pack claim alert message: the claim is permanent, and more packs are always purchasable à la carte or via Pro"),
             preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: NSLocalizedString("Claim Free", comment: "Free-pack claim alert confirm button"), style: .default) { [weak presenter] _ in
             guard Monetization.claimFreePack(pack) else {
