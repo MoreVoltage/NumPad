@@ -182,6 +182,10 @@ enum Constants: String {
     // Keyboard extension involvement, so the RC kill switch (`onboarding_enabled`) is read directly
     // from RemoteConfigManager with no mirrored twin.
     case onboardingShown
+    // Free pack claim (Onboarding 2.0): the raw KeyboardType the user claimed as their one free
+    // à-la-carte pack ("" = unclaimed). App group so the keyboard's gating reads the same value;
+    // validated on every read (see Monetization.validatedFreePackClaim).
+    case freePackChoice
 }
 
 // MARK: - Cross-process settings sync (App ↔︎ Keyboard Extension)
@@ -401,7 +405,8 @@ struct Monetization {
         if isFinancePackPurchased, let finance = ProductCatalog.packProductID(for: .finance) {
             owned.insert(finance)
         }
-        return owned
+        // The one free pack the user claimed counts as owned (see "Free pack claim" below).
+        return effectiveOwned(ownedPackProductIDs: owned, claimedFreePackRaw: storedFreePackChoice)
     }
 
     /// Pure 2.0 gate: base packs are free; Pro/grandfathered unlocks everything; the custom-keys
@@ -445,6 +450,63 @@ struct Monetization {
             categories.insert(.volume)
         }
         return categories
+    }
+
+    // MARK: Free pack claim (Onboarding 2.0)
+    //
+    // Every user may claim exactly ONE à-la-carte pack as permanently free (onboarding step 2 is
+    // the primary claim surface; Packs/Store carry it for skippers). The claim is expressed as
+    // membership in the effective owned-product-ID set, so the existing `isPackLocked` gate — and
+    // every surface routed through it (lock chips, tap handler, conversion overlay) — honors it
+    // with no keyboard-side changes.
+
+    /// The packs a user may claim as their one free pack: exactly the à-la-carte catalog. Derived
+    /// (not hand-listed) so a future pack lineup change can't leave this stale — selectable packs
+    /// without a product ID (base packs) are excluded by the same rule that makes them free.
+    static var claimablePacks: [KeyboardType] {
+        KeyboardType.packs.filter { ProductCatalog.packProductID(for: $0) != nil }
+    }
+
+    /// Pure boundary validation: the claim a raw stored/incoming value actually grants, or `nil`.
+    /// Anything outside `claimablePacks` (base, Pro-only, decode-only, garbage) grants nothing, so
+    /// a corrupt or hand-edited stored value can never unlock content.
+    static func validatedFreePackClaim(_ raw: String?) -> KeyboardType? {
+        guard let raw = raw, let pack = KeyboardType(rawValue: raw),
+              claimablePacks.contains(pack) else { return nil }
+        return pack
+    }
+
+    /// Pure: the owned-product-ID set with the claimed free pack folded in as if owned. Feeding
+    /// this to `isPackLocked` is the entire entitlement mechanism for the free pack.
+    static func effectiveOwned(ownedPackProductIDs: Set<String>, claimedFreePackRaw: String?) -> Set<String> {
+        guard let pack = validatedFreePackClaim(claimedFreePackRaw),
+              let id = ProductCatalog.packProductID(for: pack) else { return ownedPackProductIDs }
+        return ownedPackProductIDs.union([id])
+    }
+
+    /// Pure: whether claim UI should be offered. The Remote Config switch gates *offering* only —
+    /// an existing claim keeps working even if the switch is later flipped off (granted value is
+    /// never yanked), which is also why the keyboard extension needs no mirrored RC twin.
+    static func shouldOfferFreePackClaim(remoteEnabled: Bool, alreadyClaimed: Bool, proEntitled: Bool) -> Bool {
+        remoteEnabled && !alreadyClaimed && !proEntitled
+    }
+
+    /// Raw stored claim ("" = unclaimed). Written only via `claimFreePack`; validated on every
+    /// read so a corrupt or stale value can never unlock anything.
+    @UserDefault(key: Constants.freePackChoice.rawValue, defaultValue: "", userDefaults: .group)
+    private static var storedFreePackChoice: String
+
+    /// The currently claimed free pack, if any (validated on read).
+    static var claimedFreePack: KeyboardType? { validatedFreePackClaim(storedFreePackChoice) }
+
+    /// Runtime claim. Stores nothing and returns `false` for unclaimable packs. Posts
+    /// `SettingsSync` so a live keyboard extension unlocks the pack immediately.
+    @discardableResult
+    static func claimFreePack(_ pack: KeyboardType) -> Bool {
+        guard validatedFreePackClaim(pack.rawValue) == pack else { return false }
+        storedFreePackChoice = pack.rawValue
+        SettingsSync.post()
+        return true
     }
 }
 
@@ -1452,7 +1514,13 @@ struct RemoteConfigManager {
             // Production kill switch for the interactive first-run onboarding (WOW/ENABLE/TRY IT —
             // see OnboardingFlow.shouldShow). Defaults true; flipping it off in the Firebase console
             // reverts every fresh install straight to the legacy Instructions push.
-            "onboarding_enabled": true as NSObject
+            "onboarding_enabled": true as NSObject,
+            // Production kill switch for OFFERING the free-pack claim (onboarding step 2 + the
+            // Packs/Store claim surfaces — see Monetization.shouldOfferFreePackClaim). Gates
+            // offering only: an already-made claim keeps unlocking its pack even if this is
+            // flipped off (granted value is never yanked), which is also why the keyboard
+            // extension needs no mirrored twin.
+            "free_pack_enabled": true as NSObject
         ]
         rc.setDefaults(defaults)
     }
@@ -1532,6 +1600,10 @@ struct RemoteConfigManager {
     /// Production kill switch for the interactive first-run onboarding — app-side only, like
     /// `appIntentsEnabled` above (onboarding never runs in the Keyboard extension).
     var onboardingEnabled: Bool { rc["onboarding_enabled"].boolValue }
+    /// Production kill switch for OFFERING the free-pack claim — app-side only (claim surfaces
+    /// live in the app; an existing claim is honored regardless, see
+    /// `Monetization.shouldOfferFreePackClaim`).
+    var freePackEnabled: Bool { rc["free_pack_enabled"].boolValue }
 }
 #else
 // Fallback stub for targets without Remote Config (e.g., the Keyboard extension)
@@ -1562,6 +1634,9 @@ struct RemoteConfigManager {
     var appIntentsEnabled: Bool { true }
     // Not consumed in the extension (onboarding is app-side only), but stubbed for symmetry.
     var onboardingEnabled: Bool { true }
+    // Not consumed in the extension (claim surfaces are app-side only; an existing claim is read
+    // straight from the app group), but stubbed for symmetry.
+    var freePackEnabled: Bool { true }
 }
 #endif
 

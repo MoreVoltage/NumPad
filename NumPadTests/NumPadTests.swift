@@ -1307,3 +1307,89 @@ final class OnboardingStepTests: XCTestCase {
         XCTAssertFalse(OnboardingEnableStep.shouldAutoAdvance(keyboardEnabled: true, alreadyAdvanced: true))
     }
 }
+
+// MARK: - Free pack claim (Onboarding 2.0)
+
+/// `Monetization`'s free-pack claim: every user may claim exactly ONE à-la-carte pack as
+/// permanently free (onboarding step 2 is the primary claim surface; Packs/Store carry it for
+/// skippers). Pure logic only — the stored claim unlocks through the same pure gates the paywall
+/// already uses (`isPackLocked` via the effective owned-ID set), so lock chips, tap handlers, and
+/// the conversion overlay follow automatically with no keyboard-side changes.
+final class FreePackTests: XCTestCase {
+
+    func testClaimablePacksAreExactlyTheSixPaidPacks() {
+        XCTAssertEqual(Set(Monetization.claimablePacks),
+                       Set([KeyboardType.finance, .symbols, .programmer, .datetime, .units, .cooking]))
+    }
+
+    func testValidatedClaimAcceptsEveryClaimablePack() {
+        for pack in Monetization.claimablePacks {
+            XCTAssertEqual(Monetization.validatedFreePackClaim(pack.rawValue), pack)
+        }
+    }
+
+    func testValidatedClaimRejectsUnclaimableAndMalformedValues() {
+        XCTAssertNil(Monetization.validatedFreePackClaim(nil))
+        XCTAssertNil(Monetization.validatedFreePackClaim(""))
+        XCTAssertNil(Monetization.validatedFreePackClaim("not-a-pack"))
+        XCTAssertNil(Monetization.validatedFreePackClaim(KeyboardType.default.rawValue))
+        XCTAssertNil(Monetization.validatedFreePackClaim(KeyboardType.math.rawValue))       // base — already free
+        XCTAssertNil(Monetization.validatedFreePackClaim(KeyboardType.custom.rawValue))     // Pro-only
+        XCTAssertNil(Monetization.validatedFreePackClaim(KeyboardType.tax.rawValue))        // not selectable
+        XCTAssertNil(Monetization.validatedFreePackClaim(KeyboardType.scientific.rawValue)) // decode-only
+    }
+
+    func testEffectiveOwnedAddsTheClaimedPacksProductID() {
+        let financeID = ProductCatalog.packProductID(for: .finance)!
+        let owned = Monetization.effectiveOwned(ownedPackProductIDs: [],
+                                                claimedFreePackRaw: KeyboardType.finance.rawValue)
+        XCTAssertEqual(owned, [financeID])
+    }
+
+    func testEffectiveOwnedKeepsRealPurchasesAndIgnoresInvalidClaims() {
+        let unitsID = ProductCatalog.packProductID(for: .units)!
+        XCTAssertEqual(Monetization.effectiveOwned(ownedPackProductIDs: [unitsID], claimedFreePackRaw: nil), [unitsID])
+        XCTAssertEqual(Monetization.effectiveOwned(ownedPackProductIDs: [unitsID], claimedFreePackRaw: "junk"), [unitsID])
+        XCTAssertEqual(Monetization.effectiveOwned(ownedPackProductIDs: [unitsID],
+                                                   claimedFreePackRaw: KeyboardType.math.rawValue), [unitsID])
+    }
+
+    func testAClaimUnlocksOnlyThatPackThroughThePureGate() {
+        let owned = Monetization.effectiveOwned(ownedPackProductIDs: [],
+                                                claimedFreePackRaw: KeyboardType.cooking.rawValue)
+        XCTAssertFalse(Monetization.isPackLocked(.cooking, proEntitled: false, ownedPackProductIDs: owned))
+        XCTAssertTrue(Monetization.isPackLocked(.finance, proEntitled: false, ownedPackProductIDs: owned))
+        XCTAssertTrue(Monetization.isPackLocked(.units, proEntitled: false, ownedPackProductIDs: owned))
+    }
+
+    func testShouldOfferClaimOnlyForUnclaimedUnentitledUsersWithTheSwitchOn() {
+        XCTAssertTrue(Monetization.shouldOfferFreePackClaim(remoteEnabled: true, alreadyClaimed: false, proEntitled: false))
+        XCTAssertFalse(Monetization.shouldOfferFreePackClaim(remoteEnabled: false, alreadyClaimed: false, proEntitled: false))
+        XCTAssertFalse(Monetization.shouldOfferFreePackClaim(remoteEnabled: true, alreadyClaimed: true, proEntitled: false))
+        XCTAssertFalse(Monetization.shouldOfferFreePackClaim(remoteEnabled: true, alreadyClaimed: false, proEntitled: true))
+    }
+
+    // MARK: runtime claim (storage-backed, mirrors OnboardingFlowTests' one-shot-flag style)
+
+    override func setUp() {
+        super.setUp()
+        UserDefaults.group.removeObject(forKey: Constants.freePackChoice.rawValue)
+    }
+
+    override func tearDown() {
+        UserDefaults.group.removeObject(forKey: Constants.freePackChoice.rawValue)
+        super.tearDown()
+    }
+
+    func testClaimRoundTripsThroughStorage() {
+        XCTAssertNil(Monetization.claimedFreePack)
+        XCTAssertTrue(Monetization.claimFreePack(.datetime))
+        XCTAssertEqual(Monetization.claimedFreePack, .datetime)
+    }
+
+    func testClaimRejectsUnclaimablePacksAndStoresNothing() {
+        XCTAssertFalse(Monetization.claimFreePack(.math))
+        XCTAssertFalse(Monetization.claimFreePack(.custom))
+        XCTAssertNil(Monetization.claimedFreePack)
+    }
+}
