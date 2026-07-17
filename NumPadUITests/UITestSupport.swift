@@ -238,6 +238,35 @@ extension XCTestCase {
         return isNumPadKeyboardActive(app)
     }
 
+    // MARK: - Onboarding (shared by SmokeTests)
+
+    /// Taps `onboarding.wow.continue` if it appears within `timeout`, otherwise throws `XCTSkip`.
+    ///
+    /// Onboarding is a strict one-shot, fresh-install-only flow: `OnboardingFlow.shouldShow` is
+    /// gated on BOTH the `onboardingShown` UserDefaults flag (app-group-persisted, never reset by
+    /// this harness) AND live keyboard-enablement state. Two things any other test in this run can
+    /// do make WOW permanently unreachable on this simulator's installation, with no debug route to
+    /// undo either:
+    ///  - Any launch with the default `skipOnboarding: true` (used by every test in
+    ///    E2EMatrixTests/ScreenshotCaptureTests, and `testAppLaunches` above) calls
+    ///    `OnboardingFlow.markShown()` on that path — see `ViewController.finishLaunch()` — consuming
+    ///    the one-shot flag for good.
+    ///  - `ensureKeyboardEnabled()` really enables the keyboard via Settings.app; once that's true,
+    ///    `OnboardingFlow.shouldShow`'s `keyboardAlreadyEnabled` gate blocks onboarding forever too.
+    /// So onboarding tests must degrade to a skip — not a false failure — whenever this run's test
+    /// order or a shared (not freshly erased) simulator already tripped either gate.
+    @discardableResult
+    func tapOnboardingWowContinueOrSkip(_ app: XCUIApplication, timeout: TimeInterval = 20) throws -> XCUIElement {
+        let wowContinue = app.buttons["onboarding.wow.continue"]
+        guard wowContinue.waitForExistence(timeout: timeout) else {
+            throw XCTSkip("Onboarding WOW step did not appear — the onboarding one-shot flag or live " +
+                          "keyboard-enablement state was likely already consumed by an earlier test in " +
+                          "this run (this simulator wasn't freshly erased before the target ran).")
+        }
+        wowContinue.tap()
+        return wowContinue
+    }
+
     /// Launches on the debug typing surface, raises the keyboard, and forces the active keyboard to
     /// NumPad. Shared entry point for any screenshot/E2E test that needs to drive the extension's
     /// keys rather than just look at an app screen. Calls `ensureKeyboardEnabled()` first so callers

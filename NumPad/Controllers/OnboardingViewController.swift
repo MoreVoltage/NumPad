@@ -14,6 +14,8 @@ import UIKit
 final class OnboardingViewController: UIViewController {
     private let completion: () -> Void
     private var currentStep: OnboardingStep = .wow
+    /// Anchor for the `onboarding_completed` duration metric (time-to-value, plan §6).
+    private let presentedAt = Date()
     private var currentChild: UIViewController?
 
     private let progressView = OnboardingProgressView(stepCount: OnboardingStep.allCases.count)
@@ -37,6 +39,9 @@ final class OnboardingViewController: UIViewController {
     private lazy var enableViewController: OnboardingEnableViewController = {
         let vc = OnboardingEnableViewController()
         vc.onEnabled = { [weak self] in self?.advance(from: .enable) }
+        // Deferring ("I'll do this later") advances the flow without faking enablement — the Home
+        // Instructions row remains the standing recovery path (plan §5).
+        vc.onDeferred = { [weak self] in self?.advance(from: .enable) }
         return vc
     }()
     private lazy var tryItViewController: OnboardingTryItViewController = {
@@ -96,6 +101,7 @@ final class OnboardingViewController: UIViewController {
         guard currentStep == step,
               let next = OnboardingStep.nextStep(after: step, freePackOfferActive: OnboardingFreePackViewController.shouldShow) else { return }
         if step == .wow { wowViewController.stop() }
+        if step == .enable { enableViewController.stop() }
         showStep(next, animated: true)
     }
 
@@ -150,7 +156,11 @@ final class OnboardingViewController: UIViewController {
     }
 
     private func complete() {
-        Analytics.logEvent(name: "onboarding_completed")
+        var attributes: [String: Any] = ["duration_s": Int(Date().timeIntervalSince(presentedAt))]
+        if let pack = Monetization.claimedFreePack {
+            attributes["claimed_pack"] = pack.rawValue
+        }
+        Analytics.logEvent(name: "onboarding_completed", attributes: attributes)
         finish()
     }
 
