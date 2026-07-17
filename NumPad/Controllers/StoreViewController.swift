@@ -28,10 +28,10 @@ class StoreViewController: TableViewController {
     }
 
     /// The à la carte packs sold individually ($1.99 each), in display order. Internal (not
-    /// private): StoreViewController+Hero.swift reads it for the price-anchoring line.
-    var alaCartePacks: [KeyboardType] {
-        KeyboardType.packs.filter { !ProductCatalog.isBasePack($0) && !ProductCatalog.isProOnlyPack($0) }
-    }
+    /// private): StoreViewController+Hero.swift reads it for the price-anchoring line. Aliases
+    /// the canonical `ProductCatalog` definition so Store rows and free-pack claimability can
+    /// never disagree.
+    var alaCartePacks: [KeyboardType] { ProductCatalog.alaCartePacks }
 
     /// The hero's content stack, held so it can be re-measured (rotation, Dynamic Type) without
     /// walking `tableHeaderView.subviews`. Built in `makeHeroHeader()` (StoreViewController+Hero.swift).
@@ -539,8 +539,14 @@ extension StoreViewController {
             guard indexPath.row < alaCartePacks.count else { return }
             let pack = alaCartePacks[indexPath.row]
             guard Monetization.isLocked(pack: pack) else { return } // already owned or covered by Pro
-            if Monetization.isFreePackClaimOfferActive, Monetization.claimablePacks.contains(pack) {
-                presentClaimOrBuyAlert(for: pack)
+            if Monetization.canOfferFreePackClaim(for: pack) {
+                let priceText = price(for: StoreManager.shared.product(for: pack), fallback: "$1.99")
+                let alert = FreePackClaimUI.claimAlert(
+                    for: pack, source: "store", entry: source, presenter: self,
+                    secondaryTitle: String(format: NSLocalizedString("Buy %@", comment: "Free-pack claim alert purchase button; placeholder is the localized price"), priceText),
+                    secondaryHandler: { [weak self] in self?.buy(StoreManager.shared.product(for: pack)) },
+                    onClaimed: { [weak self] in self?.refreshHero() })
+                present(alert, animated: true)
                 return
             }
             buy(StoreManager.shared.product(for: pack))
@@ -556,23 +562,4 @@ extension StoreViewController {
         }
     }
 
-    /// While the one-time free-pack offer is active, a locked pack row offers the claim alongside
-    /// the purchase (alert rather than action sheet so no iPad popover anchoring is needed).
-    private func presentClaimOrBuyAlert(for pack: KeyboardType) {
-        let alert = UIAlertController(
-            title: pack.name,
-            message: NSLocalizedString("One pack is on us — yours to keep, forever. This choice can't be changed later.", comment: "Free-pack claim alert message stating the one-time permanent policy"),
-            preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: NSLocalizedString("Claim Free", comment: "Free-pack claim alert confirm button"), style: .default) { [weak self] _ in
-            guard Monetization.claimFreePack(pack) else { return }
-            Analytics.logEvent(name: "free_pack_claimed", attributes: ["pack": pack.rawValue, "source": "store"])
-            self?.refreshHero()
-        })
-        let priceText = price(for: StoreManager.shared.product(for: pack), fallback: "$1.99")
-        alert.addAction(UIAlertAction(title: String(format: NSLocalizedString("Buy %@", comment: "Free-pack claim alert purchase button; placeholder is the localized price"), priceText), style: .default) { [weak self] _ in
-            self?.buy(StoreManager.shared.product(for: pack))
-        })
-        alert.addAction(UIAlertAction(title: NSLocalizedString("Cancel", comment: "Generic alert cancel button"), style: .cancel))
-        present(alert, animated: true)
-    }
 }

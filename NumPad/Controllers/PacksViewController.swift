@@ -72,28 +72,18 @@ class PacksViewController: TableViewController {
         SettingsSync.remove(self)
     }
 
-    /// The one-time free-pack claim, confirmed inline (policy: permanent, can't be changed later).
-    /// Claiming also selects the pack — the user tapped it because they want it on the keyboard.
-    private func presentClaimAlert(for pack: KeyboardType) {
-        let alert = UIAlertController(
-            title: String(format: NSLocalizedString("Claim %@ as your free pack?", comment: "Free-pack claim alert title; placeholder is the pack name"), pack.name),
-            message: NSLocalizedString("One pack is on us — yours to keep, forever. This choice can't be changed later.", comment: "Free-pack claim alert message stating the one-time permanent policy"),
-            preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: NSLocalizedString("Claim Free", comment: "Free-pack claim alert confirm button"), style: .default) { [weak self] _ in
-            guard Monetization.claimFreePack(pack) else { return }
-            Analytics.logEvent(name: "free_pack_claimed", attributes: ["pack": pack.rawValue, "source": "packs"])
-            KeyboardType.selected = pack
-            SettingsSync.post()
-            Analytics.logEvent(name: "keyboard_type", attributes: [Analytics.ParameterValue: pack.rawValue])
-            self?.tableView.reloadData()
-        })
-        alert.addAction(UIAlertAction(title: NSLocalizedString("View in Store", comment: "Free-pack claim alert button to open the Store instead"), style: .default) { [weak self] _ in
-            let store = StoreViewController()
-            store.source = "packs"
-            self?.show(store, sender: self)
-        })
-        alert.addAction(UIAlertAction(title: NSLocalizedString("Cancel", comment: "Generic alert cancel button"), style: .cancel))
-        present(alert, animated: true)
+    /// Selection side effects shared by the row-tap path and the free-pack claim flow, so a pack
+    /// selected by claiming can never behave differently from one selected by tapping.
+    private func select(_ pack: KeyboardType) {
+        KeyboardType.selected = pack
+        SettingsSync.post()
+        Analytics.logEvent(name: "keyboard_type", attributes: [Analytics.ParameterValue: pack.rawValue])
+    }
+
+    private func showStore() {
+        let store = StoreViewController()
+        store.source = "packs"
+        show(store, sender: self)
     }
 }
 
@@ -128,19 +118,23 @@ extension PacksViewController {
         if option.isLocked {
             // A locked-but-claimable pack first offers the one-time free claim; otherwise (offer
             // consumed, RC switch off, or pack not claimable) nudge to the Store as before.
-            if Monetization.isFreePackClaimOfferActive, let type = option.keyboardType,
-               Monetization.claimablePacks.contains(type) {
-                presentClaimAlert(for: type)
+            // Claiming also selects the pack — the user tapped it because they want it.
+            if let type = option.keyboardType, Monetization.canOfferFreePackClaim(for: type) {
+                let alert = FreePackClaimUI.claimAlert(
+                    for: type, source: "packs", presenter: self,
+                    secondaryTitle: NSLocalizedString("View in Store", comment: "Free-pack claim alert button to open the Store instead"),
+                    secondaryHandler: { [weak self] in self?.showStore() },
+                    onClaimed: { [weak self] in
+                        self?.select(type)
+                        self?.tableView.reloadData()
+                    })
+                present(alert, animated: true)
                 return
             }
-            let store = StoreViewController()
-            store.source = "packs"
-            self.show(store, sender: self)
+            showStore()
             return
         }
-        KeyboardType.selected = option.keyboardType ?? .default
-        SettingsSync.post()
-        Analytics.logEvent(name: "keyboard_type", attributes: [Analytics.ParameterValue: KeyboardType.selected.rawValue])
+        select(option.keyboardType ?? .default)
         tableView.reloadData()
     }
 }

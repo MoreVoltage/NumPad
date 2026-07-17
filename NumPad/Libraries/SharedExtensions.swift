@@ -301,9 +301,15 @@ enum ProductCatalog {
         switch pack { case .custom: return true; default: return false }
     }
 
+    /// The à la carte packs sold individually ($1.99 each), in display order — the single
+    /// canonical definition. Store rows, free-pack claimability, and product-ID derivation all
+    /// alias this so the predicates can never drift. `static let`: the catalog is compile-time
+    /// fixed, and gating reads it on the keyboard's render path.
+    static let alaCartePacks: [KeyboardType] = KeyboardType.packs.filter { packProductID(for: $0) != nil }
+
     /// All à la carte pack product IDs (the selectable, non-base, non-Pro-only packs).
     static var allPackProductIDs: [String] {
-        KeyboardType.packs.compactMap { packProductID(for: $0) }
+        alaCartePacks.compactMap { packProductID(for: $0) }
     }
 
     /// Every product the app sells, for StoreKit loading.
@@ -460,12 +466,9 @@ struct Monetization {
     // every surface routed through it (lock chips, tap handler, conversion overlay) — honors it
     // with no keyboard-side changes.
 
-    /// The packs a user may claim as their one free pack: exactly the à-la-carte catalog. Derived
-    /// (not hand-listed) so a future pack lineup change can't leave this stale — selectable packs
-    /// without a product ID (base packs) are excluded by the same rule that makes them free.
-    static var claimablePacks: [KeyboardType] {
-        KeyboardType.packs.filter { ProductCatalog.packProductID(for: $0) != nil }
-    }
+    /// The packs a user may claim as their one free pack: exactly the à-la-carte catalog
+    /// (aliased, not re-derived, so this and the Store's rows can never disagree).
+    static var claimablePacks: [KeyboardType] { ProductCatalog.alaCartePacks }
 
     /// Pure boundary validation: the claim a raw stored/incoming value actually grants, or `nil`.
     /// Anything outside `claimablePacks` (base, Pro-only, decode-only, garbage) grants nothing, so
@@ -487,8 +490,11 @@ struct Monetization {
     /// Pure: whether claim UI should be offered. The Remote Config switch gates *offering* only —
     /// an existing claim keeps working even if the switch is later flipped off (granted value is
     /// never yanked), which is also why the keyboard extension needs no mirrored RC twin.
-    static func shouldOfferFreePackClaim(remoteEnabled: Bool, alreadyClaimed: Bool, proEntitled: Bool) -> Bool {
-        remoteEnabled && !alreadyClaimed && !proEntitled
+    /// `anyClaimablePackStillLocked`: a user who already unlocked every claimable pack outright
+    /// must not see offer copy that leads nowhere.
+    static func shouldOfferFreePackClaim(remoteEnabled: Bool, alreadyClaimed: Bool, proEntitled: Bool,
+                                         anyClaimablePackStillLocked: Bool) -> Bool {
+        remoteEnabled && !alreadyClaimed && !proEntitled && anyClaimablePackStillLocked
     }
 
     /// Raw stored claim ("" = unclaimed). Written only via `claimFreePack`; validated on every
@@ -499,11 +505,13 @@ struct Monetization {
     /// The currently claimed free pack, if any (validated on read).
     static var claimedFreePack: KeyboardType? { validatedFreePackClaim(storedFreePackChoice) }
 
-    /// Runtime claim. Stores nothing and returns `false` for unclaimable packs. Posts
-    /// `SettingsSync` so a live keyboard extension unlocks the pack immediately.
+    /// Runtime claim — the mutation boundary enforces "exactly one, permanent" itself: a claim
+    /// only succeeds while nothing is claimed yet and the pack is claimable, so no UI surface can
+    /// ever swap (and thereby re-lock) the pack a user was promised forever. Posts `SettingsSync`
+    /// so a live keyboard extension unlocks the pack immediately.
     @discardableResult
     static func claimFreePack(_ pack: KeyboardType) -> Bool {
-        guard validatedFreePackClaim(pack.rawValue) == pack else { return false }
+        guard claimedFreePack == nil, claimablePacks.contains(pack) else { return false }
         storedFreePackChoice = pack.rawValue
         SettingsSync.post()
         return true
@@ -516,7 +524,15 @@ struct Monetization {
     static var isFreePackClaimOfferActive: Bool {
         paywallEnabled && shouldOfferFreePackClaim(remoteEnabled: RemoteConfigManager.shared.freePackEnabled,
                                                    alreadyClaimed: claimedFreePack != nil,
-                                                   proEntitled: isProEntitled)
+                                                   proEntitled: isProEntitled,
+                                                   anyClaimablePackStillLocked: claimablePacks.contains { isLocked(pack: $0) })
+    }
+
+    /// The single per-pack offer predicate every claim surface uses (Packs, Store, onboarding
+    /// step 2) — composing the gate by hand at call sites is how a surface ends up offering a
+    /// claim `claimFreePack` then silently rejects.
+    static func canOfferFreePackClaim(for pack: KeyboardType) -> Bool {
+        isFreePackClaimOfferActive && claimablePacks.contains(pack)
     }
 }
 

@@ -139,3 +139,48 @@ func configure<T>(_ object: T, using closure: (inout T) -> Void) -> T {
     closure(&object)
     return object
 }
+
+// MARK: - Free-pack claim UI (shared by every claim surface: Packs, Store, onboarding step 2)
+
+/// Single home for the claim confirmation: the policy copy, the claim mutation + analytics, and
+/// the failure alert live here so the surfaces can never drift (a third surface arrives with
+/// onboarding step 2 — see docs/plans/2026-07-16-onboarding-spectacle-plan.md §4.2).
+enum FreePackClaimUI {
+
+    /// Builds the confirm alert for claiming `pack`. `source` names the surface ("packs" /
+    /// "store" / "onboarding"); `entry` optionally carries the presenting screen's own funnel
+    /// attribution (the Store's home/key_lock/pack_picker source). `secondaryTitle`/-`Handler`
+    /// is the surface-specific alternative (View in Store, Buy $X.XX); `onClaimed` runs only
+    /// after a successful claim. Logs `free_pack_offer_shown` at build time — the alert
+    /// intercepts taps that previously fed the locked-tap store funnel, so its exposure and
+    /// implicit decline rate must stay measurable.
+    static func claimAlert(for pack: KeyboardType, source: String, entry: String? = nil,
+                           presenter: UIViewController,
+                           secondaryTitle: String, secondaryHandler: @escaping () -> Void,
+                           onClaimed: @escaping () -> Void) -> UIAlertController {
+        var attributes: [String: Any] = ["pack": pack.rawValue, "source": source]
+        if let entry = entry { attributes["entry"] = entry }
+        Analytics.logEvent(name: "free_pack_offer_shown", attributes: attributes)
+
+        let alert = UIAlertController(
+            title: String(format: NSLocalizedString("Claim %@ as your free pack?", comment: "Free-pack claim alert title; placeholder is the pack name"), pack.name),
+            message: NSLocalizedString("One pack is on us — yours to keep, forever. This choice can't be changed later.", comment: "Free-pack claim alert message stating the one-time permanent policy"),
+            preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: NSLocalizedString("Claim Free", comment: "Free-pack claim alert confirm button"), style: .default) { [weak presenter] _ in
+            guard Monetization.claimFreePack(pack) else {
+                // The one-shot claim was consumed by another surface (stale UI, iPad multi-scene).
+                let error = UIAlertController(title: nil,
+                                              message: NSLocalizedString("This offer is no longer available.", comment: "Free-pack claim failure alert message shown when the one-time claim was already used"),
+                                              preferredStyle: .alert)
+                error.addAction(UIAlertAction(title: NSLocalizedString("OK", comment: "Generic alert confirmation button"), style: .default))
+                presenter?.present(error, animated: true)
+                return
+            }
+            Analytics.logEvent(name: "free_pack_claimed", attributes: attributes)
+            onClaimed()
+        })
+        alert.addAction(UIAlertAction(title: secondaryTitle, style: .default) { _ in secondaryHandler() })
+        alert.addAction(UIAlertAction(title: NSLocalizedString("Cancel", comment: "Generic alert cancel button"), style: .cancel))
+        return alert
+    }
+}

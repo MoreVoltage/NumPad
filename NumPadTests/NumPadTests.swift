@@ -1363,10 +1363,16 @@ final class FreePackTests: XCTestCase {
     }
 
     func testShouldOfferClaimOnlyForUnclaimedUnentitledUsersWithTheSwitchOn() {
-        XCTAssertTrue(Monetization.shouldOfferFreePackClaim(remoteEnabled: true, alreadyClaimed: false, proEntitled: false))
-        XCTAssertFalse(Monetization.shouldOfferFreePackClaim(remoteEnabled: false, alreadyClaimed: false, proEntitled: false))
-        XCTAssertFalse(Monetization.shouldOfferFreePackClaim(remoteEnabled: true, alreadyClaimed: true, proEntitled: false))
-        XCTAssertFalse(Monetization.shouldOfferFreePackClaim(remoteEnabled: true, alreadyClaimed: false, proEntitled: true))
+        XCTAssertTrue(Monetization.shouldOfferFreePackClaim(remoteEnabled: true, alreadyClaimed: false, proEntitled: false, anyClaimablePackStillLocked: true))
+        XCTAssertFalse(Monetization.shouldOfferFreePackClaim(remoteEnabled: false, alreadyClaimed: false, proEntitled: false, anyClaimablePackStillLocked: true))
+        XCTAssertFalse(Monetization.shouldOfferFreePackClaim(remoteEnabled: true, alreadyClaimed: true, proEntitled: false, anyClaimablePackStillLocked: true))
+        XCTAssertFalse(Monetization.shouldOfferFreePackClaim(remoteEnabled: true, alreadyClaimed: false, proEntitled: true, anyClaimablePackStillLocked: true))
+    }
+
+    func testNoOfferWhenEveryClaimablePackIsAlreadyUnlocked() {
+        // A non-Pro user who bought all six packs outright: the claim would lead nowhere, so the
+        // offer copy (Packs header, Store footer) must not render.
+        XCTAssertFalse(Monetization.shouldOfferFreePackClaim(remoteEnabled: true, alreadyClaimed: false, proEntitled: false, anyClaimablePackStillLocked: false))
     }
 
     // MARK: runtime claim (storage-backed, mirrors OnboardingFlowTests' one-shot-flag style)
@@ -1391,5 +1397,14 @@ final class FreePackTests: XCTestCase {
         XCTAssertFalse(Monetization.claimFreePack(.math))
         XCTAssertFalse(Monetization.claimFreePack(.custom))
         XCTAssertNil(Monetization.claimedFreePack)
+    }
+
+    func testClaimIsOneShotASecondClaimIsRejectedAndTheFirstIsKept() {
+        // The mutation boundary itself enforces "exactly one, permanent" — a UI surface that
+        // forgets to pre-check the offer state must not be able to swap (and thus re-lock) the
+        // pack the user was promised forever.
+        XCTAssertTrue(Monetization.claimFreePack(.finance))
+        XCTAssertFalse(Monetization.claimFreePack(.units))
+        XCTAssertEqual(Monetization.claimedFreePack, .finance)
     }
 }
