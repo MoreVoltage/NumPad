@@ -1280,8 +1280,8 @@ final class OnboardingFlowTests: XCTestCase {
 
 final class OnboardingStepTests: XCTestCase {
     func testStepsSequenceInOrderFromWowToTryIt() {
-        XCTAssertEqual(OnboardingStep.wow.next, .freePack)
-        XCTAssertEqual(OnboardingStep.freePack.next, .look)
+        XCTAssertEqual(OnboardingStep.wow.next, .packs)
+        XCTAssertEqual(OnboardingStep.packs.next, .look)
         XCTAssertEqual(OnboardingStep.look.next, .enable)
         XCTAssertEqual(OnboardingStep.enable.next, .tryIt)
     }
@@ -1291,24 +1291,13 @@ final class OnboardingStepTests: XCTestCase {
     }
 
     func testAnalyticsValuesAreStable() {
+        // Rev 3 deliberately migrated "free_pack" -> "packs" (flow never shipped; no continuity
+        // to preserve). These values are append-only from here on.
         XCTAssertEqual(OnboardingStep.wow.analyticsValue, "wow")
-        XCTAssertEqual(OnboardingStep.freePack.analyticsValue, "free_pack")
+        XCTAssertEqual(OnboardingStep.packs.analyticsValue, "packs")
         XCTAssertEqual(OnboardingStep.look.analyticsValue, "look")
         XCTAssertEqual(OnboardingStep.enable.analyticsValue, "enable")
         XCTAssertEqual(OnboardingStep.tryIt.analyticsValue, "try_it")
-    }
-
-    func testAdvanceRoutingSkipsFreePackWhenTheOfferIsInactive() {
-        // Already claimed / Pro / RC off / paywall off: WOW routes straight to LOOK.
-        XCTAssertEqual(OnboardingStep.nextStep(after: .wow, freePackOfferActive: false), .look)
-        XCTAssertEqual(OnboardingStep.nextStep(after: .wow, freePackOfferActive: true), .freePack)
-    }
-
-    func testAdvanceRoutingNeverSkipsTheOtherSteps() {
-        XCTAssertEqual(OnboardingStep.nextStep(after: .freePack, freePackOfferActive: true), .look)
-        XCTAssertEqual(OnboardingStep.nextStep(after: .look, freePackOfferActive: false), .enable)
-        XCTAssertEqual(OnboardingStep.nextStep(after: .enable, freePackOfferActive: false), .tryIt)
-        XCTAssertNil(OnboardingStep.nextStep(after: .tryIt, freePackOfferActive: true))
     }
 
     func testEnableStepAutoAdvancesOnceTheKeyboardIsDetectedEnabled() {
@@ -1325,13 +1314,70 @@ final class OnboardingStepTests: XCTestCase {
     }
 }
 
-// MARK: - Free pack claim (Onboarding 2.0)
+// MARK: - Packs showcase (Onboarding 2.0 rev 3)
 
-/// `Monetization`'s free-pack claim: every user may claim exactly ONE à-la-carte pack as
-/// permanently free (onboarding step 2 is the primary claim surface; Packs/Store carry it for
-/// skippers). Pure logic only — the stored claim unlocks through the same pure gates the paywall
-/// already uses (`isPackLocked` via the effective owned-ID set), so lock chips, tap handlers, and
-/// the conversion overlay follow automatically with no keyboard-side changes.
+/// The PACKS step's pure showcase catalog: every à-la-carte pack gets an "in action" demo whose
+/// chips are single-sourced from the shared key data (`PackKeys` / `DateTimeTokens`), never
+/// hand-listed — the same mock-accuracy rule the WELCOME montage's keyboard follows.
+final class OnboardingPackShowcaseTests: XCTestCase {
+
+    func testCatalogCoversExactlyTheAlaCartePacksInStoreOrder() {
+        XCTAssertEqual(OnboardingPackShowcase.all.map { $0.pack }, ProductCatalog.alaCartePacks)
+    }
+
+    func testShowcaseExistsForEveryClaimablePackAndNothingElse() {
+        for pack in ProductCatalog.alaCartePacks {
+            XCTAssertNotNil(OnboardingPackShowcase.showcase(for: pack), "\(pack.rawValue) needs a showcase")
+        }
+        XCTAssertNil(OnboardingPackShowcase.showcase(for: .default))
+        XCTAssertNil(OnboardingPackShowcase.showcase(for: .math))
+        XCTAssertNil(OnboardingPackShowcase.showcase(for: .custom))
+    }
+
+    func testChipsAreSingleSourcedFromSharedKeyData() {
+        for showcase in OnboardingPackShowcase.all {
+            if showcase.pack == .datetime {
+                XCTAssertEqual(showcase.chips, DateTimeTokens.ordered.map { $0.label })
+            } else {
+                XCTAssertEqual(showcase.chips, PackKeys.symbols(for: showcase.pack))
+            }
+            XCTAssertFalse(showcase.chips.isEmpty, "\(showcase.pack.rawValue) demo has no chips")
+        }
+    }
+
+    func testEveryShowcaseHasScenesCopyAndIdentity() {
+        for showcase in OnboardingPackShowcase.all {
+            XCTAssertFalse(showcase.emoji.isEmpty)
+            XCTAssertFalse(showcase.tagline.isEmpty)
+            XCTAssertTrue(showcase.headline.contains(showcase.pack.name))
+            XCTAssertTrue((1...2).contains(showcase.scenes.count), "\(showcase.pack.rawValue) should show 1-2 scenes")
+            for scene in showcase.scenes {
+                XCTAssertFalse(scene.context.isEmpty)
+                XCTAssertFalse(scene.sample.isEmpty)
+            }
+        }
+    }
+
+    func testDateTimeScenesUseLiveTokenValues() {
+        // The Date & Time demo's promise is "always current" — its form-signing scene must embed
+        // the same value the real "date" key would insert right now (calendar-day granularity, so
+        // a midnight rollover mid-test is the only — vanishingly rare — flake window).
+        guard let showcase = OnboardingPackShowcase.showcase(for: .datetime),
+              let today = DateTimeTokens.value(for: "date", now: Date(), locale: .current) else {
+            return XCTFail("Date & Time showcase or token value missing")
+        }
+        XCTAssertTrue(showcase.scenes.contains { $0.sample.contains(today) })
+    }
+}
+
+// MARK: - Free pack claim (SHELVED promo lever — rev 3)
+
+/// `Monetization`'s free-pack claim, SHELVED as of rev 3 (2026-07-17): the claim left onboarding
+/// (Math is the universal free pack) and the `free_pack_enabled` RC switch defaults off, leaving
+/// the Packs/Store surfaces dormant. The core stays tested so flipping the switch back on
+/// re-arms a working offer. Pure logic only — the stored claim unlocks through the same pure
+/// gates the paywall already uses (`isPackLocked` via the effective owned-ID set), so lock chips,
+/// tap handlers, and the conversion overlay follow automatically with no keyboard-side changes.
 final class FreePackTests: XCTestCase {
 
     func testClaimablePacksAreExactlyTheSixPaidPacks() {

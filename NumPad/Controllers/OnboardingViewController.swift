@@ -2,7 +2,8 @@
 //  OnboardingViewController.swift
 //  NumPad
 //
-//  Container for the 3-step interactive first-run onboarding (WOW -> ENABLE -> TRY IT), presented
+//  Container for the 5-step interactive first-run onboarding (WOW -> PACKS -> LOOK -> ENABLE ->
+//  TRY IT), presented
 //  full-screen, once, ahead of the app's normal launch flow (see ViewController.finishLaunch /
 //  OnboardingFlow.shouldShow). Skippable at every step; either finishing naturally or skipping calls
 //  `completion` after dismissal so the caller can hand off to the existing first-run-upsell funnel
@@ -26,9 +27,9 @@ final class OnboardingViewController: UIViewController {
         vc.onContinue = { [weak self] in self?.advance(from: .wow) }
         return vc
     }()
-    private lazy var freePackViewController: OnboardingFreePackViewController = {
-        let vc = OnboardingFreePackViewController()
-        vc.onContinue = { [weak self] in self?.advance(from: .freePack) }
+    private lazy var packsViewController: OnboardingPacksViewController = {
+        let vc = OnboardingPacksViewController()
+        vc.onContinue = { [weak self] in self?.advance(from: .packs) }
         return vc
     }()
     private lazy var lookViewController: OnboardingLookViewController = {
@@ -88,7 +89,7 @@ final class OnboardingViewController: UIViewController {
     private func child(for step: OnboardingStep) -> UIViewController {
         switch step {
         case .wow: return wowViewController
-        case .freePack: return freePackViewController
+        case .packs: return packsViewController
         case .look: return lookViewController
         case .enable: return enableViewController
         case .tryIt: return tryItViewController
@@ -96,10 +97,9 @@ final class OnboardingViewController: UIViewController {
     }
 
     private func advance(from step: OnboardingStep) {
-        // Routing (not bare `next`) so the FREE PACK step is skipped whenever the claim offer
-        // isn't active — already claimed, Pro/grandfathered, RC switch off, or paywall off.
-        guard currentStep == step,
-              let next = OnboardingStep.nextStep(after: step, freePackOfferActive: OnboardingFreePackViewController.shouldShow) else { return }
+        // Plain declaration-order advance — rev 3 has no conditionally-present step (the PACKS
+        // showcase shows for everyone, unlike the FREE PACK claim it replaced).
+        guard currentStep == step, let next = step.next else { return }
         if step == .wow { wowViewController.stop() }
         if step == .enable { enableViewController.stop() }
         showStep(next, animated: true)
