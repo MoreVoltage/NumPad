@@ -39,8 +39,9 @@ final class SmokeTests: XCTestCase {
     /// steps spliced in between, each handled by conditional existence rather than assumed present.
     func testOnboardingHappyPath_laterAndContinueReachEnable() throws {
         let app = launchNumPad(skipOnboarding: false, debugRoutes: ["entitle?pro=0"])
-        try tapOnboardingWowContinueOrSkip(app)
+        // Capture WOW before the helper taps Continue — after the tap this would show FREE PACK.
         attachScreenshot(named: "onboarding-01-wow")
+        try tapOnboardingWowContinueOrSkip(app)
 
         // FREE PACK: tap "Decide later" only if the claim offer is active this run — deterministic,
         // no entitlement state needed either way.
@@ -95,5 +96,33 @@ final class SmokeTests: XCTestCase {
         XCTAssertTrue(app.buttons["onboarding.look.continue"].waitForExistence(timeout: 10),
                       "Onboarding LOOK step never appeared after claiming a pack")
         attachScreenshot(named: "onboarding-claim-02-look")
+    }
+
+    // MARK: - Onboarding: deferring ENABLE reaches MISSIONS without faking enablement
+
+    /// "I'll do this later" on ENABLE must advance to the missions (TRY IT) step — deferral is a
+    /// graceful exit, not a dead end (the Home Instructions row remains the standing recovery
+    /// path). Also captures the missions screen for visual review; the finish build-up itself
+    /// needs real keyboard enablement plus all three missions, which UITest land can't drive
+    /// deterministically yet.
+    func testOnboardingDeferEnableReachesMissions() throws {
+        let app = launchNumPad(skipOnboarding: false, debugRoutes: ["entitle?pro=0"])
+        try tapOnboardingWowContinueOrSkip(app)
+
+        let freePackLater = app.buttons["onboarding.freePack.later"]
+        if freePackLater.waitForExistence(timeout: 5) { freePackLater.tap() }
+        let lookContinue = app.buttons["onboarding.look.continue"]
+        if lookContinue.waitForExistence(timeout: 5) { lookContinue.tap() }
+
+        let enableLater = app.buttons["onboarding.enable.later"]
+        guard enableLater.waitForExistence(timeout: 10) else {
+            throw XCTSkip("ENABLE step did not appear this run (onboarding already consumed on this install).")
+        }
+        enableLater.tap()
+
+        XCTAssertTrue(app.textFields["onboarding.tryIt.textField"].waitForExistence(timeout: 10),
+                      "Missions (TRY IT) step never appeared after deferring ENABLE")
+        attachScreenshot(named: "onboarding-05-missions")
+        app.buttons["onboarding.tryIt.done"].tap()
     }
 }
