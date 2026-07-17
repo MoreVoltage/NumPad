@@ -99,7 +99,7 @@ struct OnboardingPackShowcase: Equatable {
                 Scene(context: NSLocalizedString("📋 Filling in forms", comment: "Onboarding PACKS Date & Time demo scene 1 context"),
                       sample: String(format: NSLocalizedString("Signed: %@", comment: "Onboarding PACKS Date & Time demo scene 1 sample; placeholder is today's date"), date)),
                 Scene(context: NSLocalizedString("🗂 File names", comment: "Onboarding PACKS Date & Time demo scene 2 context"),
-                      sample: "backup-\(iso)")
+                      sample: String(format: NSLocalizedString("backup-%@", comment: "Onboarding PACKS Date & Time demo scene 2 sample file name; placeholder is today's ISO date"), iso))
             ]
             tagline = NSLocalizedString("Today's date and time — one tap, always current.", comment: "Onboarding PACKS Date & Time demo one-liner")
         case .units:
@@ -135,12 +135,38 @@ final class OnboardingPacksViewController: UIViewController {
     var onContinue: (() -> Void)?
 
     private let showcases = OnboardingPackShowcase.all
+    private let scrollView = UIScrollView()
     private var contentStack: UIStackView?
 
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
+
+        // Both states live inside a scroll view: at default sizes nothing scrolls (content is
+        // shorter than the viewport and viewDidLayoutSubviews centers it), but at accessibility
+        // Dynamic Type sizes on small devices the demo state (headline + 2 scenes + chip rows +
+        // price + CTA + back link) can exceed the safe area — scrolling beats silently clipping
+        // the Continue button off-screen.
+        scrollView.showsVerticalScrollIndicator = false
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(scrollView)
+        NSLayoutConstraint.activate([
+            scrollView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+            // Clears the container's progress-dots/Skip row, mirroring the old fixed top inset.
+            scrollView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 44),
+            scrollView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -16)
+        ])
+
         showGrid(animated: false)
+    }
+
+    /// Centers shorter-than-viewport content vertically (the pre-scroll-view look) by splitting
+    /// the leftover space into a top content inset; taller content gets inset 0 and just scrolls.
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let excess = scrollView.bounds.height - scrollView.contentSize.height
+        scrollView.contentInset.top = max(0, excess / 2)
     }
 
     // MARK: State swap (grid <-> per-pack demo, in place)
@@ -158,16 +184,18 @@ final class OnboardingPacksViewController: UIViewController {
     private func swapContent(to stack: UIStackView, animated: Bool) {
         contentStack?.removeFromSuperview()
         stack.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(stack)
+        scrollView.addSubview(stack)
         contentStack = stack
 
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 32),
-            stack.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -32),
-            stack.topAnchor.constraint(greaterThanOrEqualTo: view.safeAreaLayoutGuide.topAnchor, constant: 64),
-            stack.bottomAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -24),
-            stack.centerYAnchor.constraint(equalTo: view.centerYAnchor, constant: 8)
+            stack.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor, constant: 32),
+            stack.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor, constant: -32),
+            stack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: 8),
+            stack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -8),
+            stack.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor, constant: -64)
         ])
+        // A grid <-> demo swap starts the new state from the top, not wherever the old one was.
+        scrollView.setContentOffset(CGPoint(x: 0, y: -scrollView.adjustedContentInset.top), animated: false)
 
         guard animated, !UIAccessibility.isReduceMotionEnabled else { return }
         stack.alpha = 0
