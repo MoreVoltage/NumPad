@@ -2,184 +2,423 @@
 //  OnboardingKeyboardMockView.swift
 //  NumPad
 //
-//  The WOW step's animated demo: a mock text field types out an expression, a result chip pops in
-//  (mirroring the real Live Math Preview chip), and a caption cycles through the pack catalog above
-//  a reused `KeyboardPreviewView` (the same non-interactive keyboard visual the Theme picker uses),
-//  so the demo reads as an authentic preview of the real keyboard rather than a generic mock.
+//  A DISPLAY-ONLY visual replica of the real keyboard, used throughout onboarding. It renders key
+//  *presses* as choreography (driven by whoever owns it — see OnboardingWowViewController's
+//  scenario montage) but accepts no touches of its own: users haven't enabled/agreed to the
+//  keyboard yet at this point in the flow, so a playable replica would both overpromise and
+//  front-run consent (docs/plans/2026-07-16-onboarding-spectacle-plan.md §3 step 1).
 //
-//  Reduce Motion collapses the whole thing to one static settled frame — no typewriter loop, no
-//  caption cycling — per Apple's accessibility guidance for non-essential animation.
+//  Mock-accuracy rule (plan §2): every keyboard rendered during onboarding is generated from the
+//  same pure data the real keyboard uses. `OnboardingMockLayout` is that pure, unit-tested row
+//  model — pack row (labels straight from the shared `PackKeys.symbols(for:)`, never hand-listed),
+//  then the 3 digit rows with their default slot-key column, then the fixed bottom row — mirroring
+//  `Item.all(type:includeSwitchKey:returnKeyTitle:)` exactly. `Item.swift` itself lives only in the
+//  Keyboard target and can't be imported here, so this is a structural re-derivation from the
+//  shared pieces PackKeys/CustomKeys/KeyGlyph/KeyboardType actually expose to the app target (see
+//  NumPadTests/OnboardingMockLayoutTests.swift for the coverage that keeps it honest).
 //
 
 import UIKit
 
+// MARK: - Pure row model (unit-tested; see NumPadTests/OnboardingMockLayoutTests.swift)
+
+/// The keyboard's row structure, expressed purely in terms of key labels and semantic kinds — no
+/// UIKit. `@testable import NumPad` gives the test target direct access despite this file living
+/// in the app target.
+struct OnboardingMockLayout: Equatable {
+
+    /// Semantic role of a key, so the view can style it like the real keyboard (light keys for
+    /// digits/slots/pack symbols, darker function keys) without re-deriving that from the label.
+    enum KeyKind: Equatable {
+        case digit
+        case slot
+        case function
+        case pack
+    }
+
+    struct Key: Equatable {
+        let label: String
+        let kind: KeyKind
+    }
+
+    /// Row 0: the active pack's symbol row, or `nil` when there isn't one (`.default`, or any pack
+    /// with an empty row).
+    let packRow: [Key]?
+    /// The 3 digit rows, each `[1-9 digit, 1-9 digit, 1-9 digit, slot key]` — mirrors
+    /// `Item.all()`'s `zip(numbers(), characters())` pairing exactly.
+    let numberRows: [[Key]]
+    /// `packSwitch · globe · 0 · backspace · return` — mirrors `Item.all(includeSwitchKey: true)`'s
+    /// bottom row exactly (onboarding always shows the globe key, unlike the live keyboard which
+    /// only gets one when iOS says another keyboard is installed).
+    let bottomRow: [Key]
+
+    /// SF Symbol name backing the mock's globe key. The real keyboard's globe key uses a bundled
+    /// "globe" asset with an SF Symbol fallback (see Cell.swift); this mock only needs the symbol.
+    static let globeLabel = "globe"
+    /// SF Symbol name backing the mock's backspace key (the real keyboard uses a bundled "back"
+    /// asset not visible to the app target — this is the closest system equivalent).
+    static let backspaceLabel = "delete.left"
+    /// Mirrors `Keyboard/Libraries/Extensions.swift`'s `.enter` — that file compiles only into the
+    /// Keyboard target, so the exact same localized string is re-declared here rather than shared.
+    static let returnLabel = NSLocalizedString("Enter", comment: "Onboarding keyboard mock's default return-key label")
+
+    /// Math pack's operator row, mirrored from `Item.pack(type:)`'s private `.math` case (Keyboard-
+    /// target-only, so not importable here). `PackKeys` doesn't cover Math — the real row is a
+    /// small hand-authored literal there too — so keep these two lists in sync if that row changes.
+    private static let mathSymbols = ["+", "-", "*", "/", "=", "%", "#", "$", "(", ")"]
+
+    /// Builds the row model for `pack` (`nil` behaves like `.default` — no pack row).
+    static func build(pack: KeyboardType?) -> OnboardingMockLayout {
+        let digitRows: [[String]] = [["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"]]
+        let slotLabels = CustomKeys.defaultSlots.map(CustomKeys.displayName(for:))
+        let numberRows: [[Key]] = zip(digitRows, slotLabels).map { digits, slot in
+            digits.map { Key(label: $0, kind: .digit) } + [Key(label: slot, kind: .slot)]
+        }
+
+        let bottomRow: [Key] = [
+            Key(label: KeyGlyph.packSwitch, kind: .function),
+            Key(label: globeLabel, kind: .function),
+            Key(label: "0", kind: .digit),
+            Key(label: backspaceLabel, kind: .function),
+            Key(label: returnLabel, kind: .function)
+        ]
+
+        return OnboardingMockLayout(packRow: packRowKeys(for: pack), numberRows: numberRows, bottomRow: bottomRow)
+    }
+
+    private static func packRowKeys(for pack: KeyboardType?) -> [Key]? {
+        guard let pack = pack, pack != .default else { return nil }
+        let symbols: [String]
+        switch pack {
+        case .math, .math2:
+            symbols = mathSymbols
+        default:
+            symbols = PackKeys.symbols(for: pack)
+        }
+        guard !symbols.isEmpty else { return nil }
+        return symbols.map { Key(label: $0, kind: .pack) }
+    }
+}
+
+// MARK: - View
+
 final class OnboardingKeyboardMockView: UIView {
-    private let fieldBackground = UIView()
-    private let typedLabel = UILabel()
-    private let resultChip = UILabel()
-    private let packCaptionLabel = UILabel()
-    private let keyboardPreview = KeyboardPreviewView()
+    private static let keySpacing: CGFloat = 4
+    private static let keyRowHeight: CGFloat = 40
 
-    /// Bumped on every start/stop so in-flight `asyncAfter` steps from a previous run can recognize
-    /// they're stale and quietly stop rescheduling, without needing Timer invalidation bookkeeping.
-    private var generation = 0
+    private let packRowContainer = UIView()
+    private let packRowStack = UIStackView()
+    private var packRowHeightConstraint: NSLayoutConstraint!
+    private let numberRowsStack = UIStackView()
+    private let bottomRowStack = UIStackView()
 
-    private static let demoExpression = "1,284.50 × 3"
-    private static let demoResult = "3,853.50"
-    private static let packNames: [String] = KeyboardType.packs.map { $0.name }
+    /// Every currently-rendered key, keyed by its model label — lets `pressKey(withLabel:)` find
+    /// its target in O(1) regardless of which row (or which pack row swap) it lives in.
+    private var keyViewsByLabel: [String: MockKeyView] = [:]
+    /// Labels currently occupying the pack row, so a pack swap can prune exactly those entries out
+    /// of `keyViewsByLabel` before repopulating it (the 3 digit rows + bottom row never change).
+    private var currentPackLabels: [String] = []
 
     override init(frame: CGRect) {
         super.init(frame: frame)
+        // DISPLAY-ONLY: this view narrates, it never responds. Belt-and-suspenders with the
+        // individual key views also being non-interactive below.
+        isUserInteractionEnabled = false
         buildLayout()
+        rebuildStaticRows()
+        applyPackRow(nil, animated: false)
     }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
 
+    // MARK: Public API
+
+    /// Morphs the pack row to `type`'s symbols (or collapses it for `nil`/`.default`). Animated
+    /// unless Reduce Motion is on, in which case the swap is instant.
+    func setPack(_ type: KeyboardType?) {
+        applyPackRow(OnboardingMockLayout.build(pack: type).packRow, animated: true)
+    }
+
+    /// Flashes the key labeled `label` (a quick key-down/up pulse), if one is currently rendered.
+    /// Silently does nothing for an unknown label — choreography that presses a pack symbol before
+    /// its pack row has been set up is a caller bug, not something this view should crash on.
+    func pressKey(withLabel label: String) {
+        keyViewsByLabel[label]?.flash()
+    }
+
+    /// Resets to a clean baseline. Safe to call repeatedly.
+    func startAnimating() {
+        resetKeyHighlights()
+    }
+
+    /// Cancels any in-flight key flashes so nothing keeps visually pulsing once the owning step is
+    /// swapped off-screen (the choreography *driving* calls to `pressKey`/`setPack` lives in the
+    /// caller — see OnboardingWowViewController — and is expected to stop scheduling before or
+    /// alongside this call).
+    func stopAnimating() {
+        resetKeyHighlights()
+    }
+
+    private func resetKeyHighlights() {
+        keyViewsByLabel.values.forEach { $0.cancelFlash() }
+    }
+
+    // MARK: Layout construction
+
     private func buildLayout() {
-        fieldBackground.backgroundColor = .secondarySystemBackground
-        fieldBackground.layer.cornerRadius = 12
-        fieldBackground.translatesAutoresizingMaskIntoConstraints = false
+        let theme = KeyboardTheme.selectedOrAutomatic
+        backgroundColor = Self.panelColor(for: theme)
+        layer.cornerRadius = 16
+        clipsToBounds = true
 
-        typedLabel.font = UIFont.monospacedDigitSystemFont(ofSize: 20, weight: .medium)
-        typedLabel.textColor = .label
-        typedLabel.translatesAutoresizingMaskIntoConstraints = false
+        packRowContainer.translatesAutoresizingMaskIntoConstraints = false
+        packRowStack.axis = .horizontal
+        packRowStack.spacing = Self.keySpacing
+        packRowStack.distribution = .fillEqually
+        packRowStack.translatesAutoresizingMaskIntoConstraints = false
+        packRowContainer.addSubview(packRowStack)
+        NSLayoutConstraint.activate([
+            packRowStack.leadingAnchor.constraint(equalTo: packRowContainer.leadingAnchor),
+            packRowStack.trailingAnchor.constraint(equalTo: packRowContainer.trailingAnchor),
+            packRowStack.topAnchor.constraint(equalTo: packRowContainer.topAnchor),
+            packRowStack.bottomAnchor.constraint(equalTo: packRowContainer.bottomAnchor)
+        ])
+        packRowHeightConstraint = packRowContainer.heightAnchor.constraint(equalToConstant: 0)
+        packRowHeightConstraint.isActive = true
 
-        resultChip.font = .preferredFont(forTextStyle: .headline)
-        resultChip.textColor = .white
-        resultChip.backgroundColor = .primary
-        resultChip.textAlignment = .center
-        resultChip.layer.cornerRadius = 14
-        resultChip.layer.masksToBounds = true
-        resultChip.alpha = 0
-        resultChip.translatesAutoresizingMaskIntoConstraints = false
+        numberRowsStack.axis = .vertical
+        numberRowsStack.spacing = Self.keySpacing
+        numberRowsStack.distribution = .fillEqually
+        numberRowsStack.translatesAutoresizingMaskIntoConstraints = false
 
-        packCaptionLabel.font = .preferredFont(forTextStyle: .subheadline)
-        packCaptionLabel.textColor = .secondaryLabel
-        packCaptionLabel.textAlignment = .center
-        packCaptionLabel.translatesAutoresizingMaskIntoConstraints = false
+        bottomRowStack.axis = .horizontal
+        bottomRowStack.spacing = Self.keySpacing
+        bottomRowStack.distribution = .fillEqually
+        bottomRowStack.translatesAutoresizingMaskIntoConstraints = false
 
-        keyboardPreview.translatesAutoresizingMaskIntoConstraints = false
-
-        addSubview(fieldBackground)
-        fieldBackground.addSubview(typedLabel)
-        addSubview(resultChip)
-        addSubview(packCaptionLabel)
-        addSubview(keyboardPreview)
+        let outer = UIStackView(arrangedSubviews: [packRowContainer, numberRowsStack, bottomRowStack])
+        outer.axis = .vertical
+        outer.spacing = Self.keySpacing
+        outer.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(outer)
 
         NSLayoutConstraint.activate([
-            fieldBackground.topAnchor.constraint(equalTo: topAnchor),
-            fieldBackground.leadingAnchor.constraint(equalTo: leadingAnchor),
-            fieldBackground.trailingAnchor.constraint(equalTo: trailingAnchor),
-            fieldBackground.heightAnchor.constraint(equalToConstant: 56),
-
-            typedLabel.leadingAnchor.constraint(equalTo: fieldBackground.leadingAnchor, constant: 16),
-            typedLabel.trailingAnchor.constraint(lessThanOrEqualTo: resultChip.leadingAnchor, constant: -8),
-            typedLabel.centerYAnchor.constraint(equalTo: fieldBackground.centerYAnchor),
-
-            resultChip.trailingAnchor.constraint(equalTo: fieldBackground.trailingAnchor, constant: -12),
-            resultChip.centerYAnchor.constraint(equalTo: fieldBackground.centerYAnchor),
-            resultChip.heightAnchor.constraint(equalToConstant: 32),
-            resultChip.widthAnchor.constraint(greaterThanOrEqualToConstant: 90),
-
-            packCaptionLabel.topAnchor.constraint(equalTo: fieldBackground.bottomAnchor, constant: 20),
-            packCaptionLabel.leadingAnchor.constraint(equalTo: leadingAnchor),
-            packCaptionLabel.trailingAnchor.constraint(equalTo: trailingAnchor),
-
-            keyboardPreview.topAnchor.constraint(equalTo: packCaptionLabel.bottomAnchor, constant: 14),
-            keyboardPreview.leadingAnchor.constraint(equalTo: leadingAnchor),
-            keyboardPreview.trailingAnchor.constraint(equalTo: trailingAnchor),
-            keyboardPreview.bottomAnchor.constraint(equalTo: bottomAnchor),
-            keyboardPreview.heightAnchor.constraint(equalToConstant: 220)
+            outer.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.keySpacing),
+            outer.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Self.keySpacing),
+            outer.topAnchor.constraint(equalTo: topAnchor, constant: Self.keySpacing),
+            outer.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -Self.keySpacing),
+            numberRowsStack.heightAnchor.constraint(equalToConstant: Self.keyRowHeight * 3 + Self.keySpacing * 2),
+            bottomRowStack.heightAnchor.constraint(equalToConstant: Self.keyRowHeight)
         ])
     }
 
-    /// Starts (or restarts) the demo loop. Safe to call multiple times — bumps `generation` so any
-    /// previously scheduled steps become no-ops.
-    func startAnimating() {
-        generation += 1
-        let myGeneration = generation
-        packCaptionLabel.text = Self.packNames.first
+    /// Builds the 3 digit rows + bottom row once — they never change across a pack swap (only the
+    /// pack row, row 0, does). Rendered straight from `OnboardingMockLayout`, per the mock-accuracy
+    /// rule — this view has no hand-typed key labels of its own.
+    private func rebuildStaticRows() {
+        let layout = OnboardingMockLayout.build(pack: nil)
+        let theme = KeyboardTheme.selectedOrAutomatic
 
-        guard !UIAccessibility.isReduceMotionEnabled else {
-            typedLabel.text = "\(Self.demoExpression) ="
-            resultChip.text = "  \(Self.demoResult)  "
-            resultChip.alpha = 1
-            return
-        }
-
-        runTypingLoop(generation: myGeneration)
-        runPackCycle(generation: myGeneration, index: 0)
-    }
-
-    /// Stops the demo loop (any in-flight scheduled steps recognize the generation bump and bail).
-    func stopAnimating() {
-        generation += 1
-    }
-
-    // MARK: - Typewriter + result chip
-
-    private func runTypingLoop(generation: Int) {
-        typedLabel.alpha = 1
-        typedLabel.text = ""
-        resultChip.alpha = 0
-        resultChip.transform = .identity
-        typeCharacter(at: Self.demoExpression.startIndex, generation: generation)
-    }
-
-    private func typeCharacter(at index: String.Index, generation: Int) {
-        guard generation == self.generation else { return }
-        guard index < Self.demoExpression.endIndex else {
-            revealResult(generation: generation)
-            return
-        }
-        typedLabel.text = String(Self.demoExpression[Self.demoExpression.startIndex...index])
-        let next = Self.demoExpression.index(after: index)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { [weak self] in
-            self?.typeCharacter(at: next, generation: generation)
-        }
-    }
-
-    private func revealResult(generation: Int) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-            guard let self = self, generation == self.generation else { return }
-            self.typedLabel.text = "\(Self.demoExpression) ="
-            self.resultChip.text = "  \(Self.demoResult)  "
-            self.resultChip.transform = CGAffineTransform(scaleX: 0.6, y: 0.6)
-            UIView.animate(withDuration: 0.35, delay: 0, usingSpringWithDamping: 0.6, initialSpringVelocity: 0.4, options: [], animations: {
-                self.resultChip.alpha = 1
-                self.resultChip.transform = .identity
-            })
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { [weak self] in
-                guard let self = self, generation == self.generation else { return }
-                self.restartTypingLoop(generation: generation)
+        for row in layout.numberRows {
+            let rowStack = UIStackView()
+            rowStack.axis = .horizontal
+            rowStack.spacing = Self.keySpacing
+            rowStack.distribution = .fillEqually
+            for key in row {
+                rowStack.addArrangedSubview(makeKeyView(for: key, theme: theme))
             }
+            numberRowsStack.addArrangedSubview(rowStack)
+        }
+
+        for key in layout.bottomRow {
+            bottomRowStack.addArrangedSubview(makeKeyView(for: key, theme: theme))
         }
     }
 
-    private func restartTypingLoop(generation: Int) {
-        UIView.animate(withDuration: 0.25, animations: {
-            self.typedLabel.alpha = 0
-            self.resultChip.alpha = 0
-        }, completion: { [weak self] _ in
-            guard let self = self, generation == self.generation else { return }
-            self.runTypingLoop(generation: generation)
+    /// Replaces the pack row's key views and animates its height/opacity. Key views are created and
+    /// registered into `keyViewsByLabel` *synchronously* (not inside an animation completion block)
+    /// so a `pressKey` call immediately after `setPack` always finds its target, even while the
+    /// visual fade-in is still in flight.
+    private func applyPackRow(_ keys: [OnboardingMockLayout.Key]?, animated: Bool) {
+        let theme = KeyboardTheme.selectedOrAutomatic
+
+        currentPackLabels.forEach { keyViewsByLabel.removeValue(forKey: $0) }
+        packRowStack.arrangedSubviews.forEach { view in
+            packRowStack.removeArrangedSubview(view)
+            view.removeFromSuperview()
+        }
+        currentPackLabels = keys?.map { $0.label } ?? []
+        for key in keys ?? [] {
+            packRowStack.addArrangedSubview(makeKeyView(for: key, theme: theme))
+        }
+
+        let targetHeight: CGFloat = (keys?.isEmpty ?? true) ? 0 : Self.keyRowHeight
+
+        guard animated, !UIAccessibility.isReduceMotionEnabled else {
+            packRowHeightConstraint.constant = targetHeight
+            packRowContainer.alpha = 1
+            layoutIfNeeded()
+            return
+        }
+
+        packRowContainer.alpha = 0
+        packRowHeightConstraint.constant = targetHeight
+        UIView.animate(withDuration: 0.28) {
+            self.packRowContainer.alpha = 1
+            self.layoutIfNeeded()
+        }
+    }
+
+    private func makeKeyView(for key: OnboardingMockLayout.Key, theme: KeyboardTheme) -> MockKeyView {
+        let keyView = MockKeyView()
+        let (fill, text) = Self.colors(for: key.kind, theme: theme)
+        keyView.configure(key: key, iconName: Self.iconName(for: key), fill: fill, textColor: text)
+        keyViewsByLabel[key.label] = keyView
+        return keyView
+    }
+
+    private static func iconName(for key: OnboardingMockLayout.Key) -> String? {
+        guard key.kind == .function else { return nil }
+        let iconLabels: Set<String> = [KeyGlyph.packSwitch, OnboardingMockLayout.globeLabel, OnboardingMockLayout.backspaceLabel]
+        return iconLabels.contains(key.label) ? key.label : nil
+    }
+
+    // MARK: Theming (mirrors KeyboardPreviewView's light/dark heuristic; kept self-contained here
+    // since that file's helpers are file-private)
+
+    private static func colors(for kind: OnboardingMockLayout.KeyKind, theme: KeyboardTheme) -> (fill: UIColor, text: UIColor) {
+        let base = theme.color
+        let isLight = isLightColor(base)
+        let text: UIColor = theme == .black ? .white : (isLight ? .black : .white)
+        switch kind {
+        case .function:
+            let fill = theme == .black ? UIColor(white: 0.22, alpha: 1) : darkened(base, 0.18)
+            return (fill, text)
+        case .slot:
+            let fill = theme == .black ? UIColor(white: 0.30, alpha: 1) : darkened(base, 0.08)
+            return (fill, text)
+        case .digit, .pack:
+            let fill = theme == .black ? UIColor(white: 0.36, alpha: 1) : base
+            return (fill, text)
+        }
+    }
+
+    private static func panelColor(for theme: KeyboardTheme) -> UIColor {
+        let isLight = isLightColor(theme.color)
+        return theme == .black ? UIColor(white: 0.15, alpha: 1) : (isLight ? darkened(theme.color, 0.08) : lightened(theme.color, 0.12))
+    }
+
+    private static func isLightColor(_ color: UIColor) -> Bool {
+        let (r, g, b, _) = rgba(color)
+        return (0.299 * r + 0.587 * g + 0.114 * b) > 0.6
+    }
+
+    private static func darkened(_ color: UIColor, _ amount: CGFloat) -> UIColor {
+        let (r, g, b, a) = rgba(color)
+        return UIColor(red: max(0, r - amount), green: max(0, g - amount), blue: max(0, b - amount), alpha: a)
+    }
+
+    private static func lightened(_ color: UIColor, _ amount: CGFloat) -> UIColor {
+        let (r, g, b, a) = rgba(color)
+        return UIColor(red: min(1, r + amount), green: min(1, g + amount), blue: min(1, b + amount), alpha: a)
+    }
+
+    /// RGBA components that also work for grayscale colors like `.white`/`.black` (plain `getRed`
+    /// fails for non-RGB colorspaces).
+    private static func rgba(_ color: UIColor) -> (r: CGFloat, g: CGFloat, b: CGFloat, a: CGFloat) {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        if color.getRed(&r, green: &g, blue: &b, alpha: &a) {
+            return (r, g, b, a)
+        }
+        var white: CGFloat = 0, alpha: CGFloat = 0
+        if color.getWhite(&white, alpha: &alpha) {
+            return (white, white, white, alpha)
+        }
+        return (0, 0, 0, 1)
+    }
+}
+
+// MARK: - Single key cell
+
+/// A single non-interactive key. Decorative — its content is fully described by the scenario
+/// narration around it, so it stays out of the accessibility tree rather than forcing VoiceOver
+/// users to swipe through a dozen meaningless key labels per scenario change.
+private final class MockKeyView: UIView {
+    private let label = UILabel()
+    private let iconView = UIImageView()
+    private var normalBackground: UIColor = .clear
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        isAccessibilityElement = false
+        layer.cornerRadius = 6
+        clipsToBounds = true
+
+        label.textAlignment = .center
+        label.adjustsFontSizeToFitWidth = true
+        label.minimumScaleFactor = 0.5
+        label.font = .systemFont(ofSize: 15, weight: .regular)
+        label.translatesAutoresizingMaskIntoConstraints = false
+
+        iconView.contentMode = .scaleAspectFit
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+
+        addSubview(label)
+        addSubview(iconView)
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
+            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2),
+            label.centerYAnchor.constraint(equalTo: centerYAnchor),
+
+            iconView.centerXAnchor.constraint(equalTo: centerXAnchor),
+            iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
+            iconView.widthAnchor.constraint(equalToConstant: 18),
+            iconView.heightAnchor.constraint(equalToConstant: 18)
+        ])
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func configure(key: OnboardingMockLayout.Key, iconName: String?, fill: UIColor, textColor: UIColor) {
+        normalBackground = fill
+        backgroundColor = fill
+        if let iconName = iconName, let image = UIImage(systemName: iconName) {
+            iconView.image = image
+            iconView.tintColor = textColor
+            iconView.isHidden = false
+            label.isHidden = true
+        } else {
+            label.text = key.label
+            label.textColor = textColor
+            label.isHidden = false
+            iconView.isHidden = true
+        }
+    }
+
+    /// Quick key-down/up pulse. Self-contained (no external timer bookkeeping needed) — a stray
+    /// flash on a view whose owner has already moved on is harmless, but `cancelFlash()` lets the
+    /// container hard-stop it anyway when a step is torn down mid-animation.
+    func flash() {
+        layer.removeAllAnimations()
+        UIView.animate(withDuration: 0.09, animations: {
+            self.backgroundColor = UIColor.primary.withAlphaComponent(0.55)
+            self.transform = CGAffineTransform(scaleX: 0.92, y: 0.92)
+        }, completion: { _ in
+            UIView.animate(withDuration: 0.15) {
+                self.backgroundColor = self.normalBackground
+                self.transform = .identity
+            }
         })
     }
 
-    // MARK: - Pack caption cycling
-
-    private func runPackCycle(generation: Int, index: Int) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { [weak self] in
-            guard let self = self, generation == self.generation else { return }
-            let names = Self.packNames
-            guard !names.isEmpty else { return }
-            let nextIndex = (index + 1) % names.count
-            UIView.transition(with: self.packCaptionLabel, duration: 0.3, options: .transitionCrossDissolve, animations: {
-                self.packCaptionLabel.text = names[nextIndex]
-            })
-            self.runPackCycle(generation: generation, index: nextIndex)
-        }
+    func cancelFlash() {
+        layer.removeAllAnimations()
+        backgroundColor = normalBackground
+        transform = .identity
     }
 }
