@@ -170,11 +170,24 @@ final class OnboardingWowViewController: UIViewController {
         currentIndex = 0
         mockView.startAnimating()
 
-        guard !UIAccessibility.isReduceMotionEnabled else {
+        guard !Self.staticMontageRequired else {
             runStaticLoop(generation: myGeneration)
             return
         }
         runScenario(index: 0, generation: myGeneration)
+    }
+
+    /// Reduce Motion, or the `-calmOnboardingForUITest` launch argument — same quiescence
+    /// rationale as the ENABLE walkthrough (see `DebugDeepLinkRoute.shouldCalmOnboardingForUITest`):
+    /// the typed choreography reschedules forever, so under XCUITest the montage crossfades static
+    /// scenario states instead.
+    private static var staticMontageRequired: Bool {
+        if UIAccessibility.isReduceMotionEnabled { return true }
+        #if DEBUG
+        return DebugDeepLinkRoute.shouldCalmOnboardingForUITest
+        #else
+        return false
+        #endif
     }
 
     private func stopMontage() {
@@ -190,7 +203,7 @@ final class OnboardingWowViewController: UIViewController {
         let myGeneration = generation
         currentIndex = index
 
-        guard !UIAccessibility.isReduceMotionEnabled else {
+        guard !Self.staticMontageRequired else {
             showStatic(index: index, animated: false)
             scheduleStaticAdvance(generation: myGeneration)
             return

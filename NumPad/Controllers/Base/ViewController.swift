@@ -213,11 +213,15 @@ class ViewController: UIViewController {
     /// guards already prevent it from firing a second time while onboarding is still on screen (e.g.
     /// if the user returns from Settings mid-flow and the foreground observer above fires
     /// underneath it).
-    private func presentOnboarding() {
+    private func presentOnboarding(debugReplay: Bool = false) {
         OnboardingFlow.markShown()
         let onboarding = OnboardingViewController { [weak self] in
             self?.presentFirstRunUpsellIfNeeded()
         }
+        // Replay reviews the wizard on installs whose keyboard is usually already enabled — the
+        // ENABLE step must show itself instead of auto-celebrating past (see
+        // OnboardingViewController.isDebugReplay). Organic first-run behavior is untouched.
+        onboarding.isDebugReplay = debugReplay
         present(onboarding, animated: !UIAccessibility.isReduceMotionEnabled)
     }
 
@@ -370,9 +374,9 @@ class ViewController: UIViewController {
             // The replay must win over whatever first-run modal (upsell, instructions push's
             // presented store, …) is already up when the route fires post-finishLaunch.
             if presentedViewController != nil {
-                dismiss(animated: false) { [weak self] in self?.presentOnboarding() }
+                dismiss(animated: false) { [weak self] in self?.presentOnboarding(debugReplay: true) }
             } else {
-                presentOnboarding()
+                presentOnboarding(debugReplay: true)
             }
         }
     }

@@ -174,6 +174,12 @@ final class OnboardingTryItViewController: UIViewController {
         // from viewWillAppear/viewDidAppear) for the same containment reason documented in
         // OnboardingWowViewController — this step is swapped in after the onboarding container is
         // already visible, so automatic appearance-method forwarding doesn't reach it.
+        // Skipped under `-calmOnboardingForUITest`: on a hardware-keyboard simulator with a
+        // third-party keyboard active, focusing the field wedges the input session and every
+        // XCUITest query after it (see DebugDeepLinkRoute.shouldCalmOnboardingForUITest).
+        #if DEBUG
+        guard !DebugDeepLinkRoute.shouldCalmOnboardingForUITest else { return }
+        #endif
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             self?.textField.becomeFirstResponder()
         }

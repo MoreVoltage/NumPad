@@ -14,6 +14,11 @@ import UIKit
 
 final class OnboardingViewController: UIViewController {
     private let completion: () -> Void
+    /// Set (before presentation) by the DEBUG replay route so the ENABLE step shows itself even
+    /// when the keyboard is already enabled — see
+    /// `OnboardingEnableViewController.suppressAutoAdvanceForReplay`. Never set on the organic
+    /// first-run flow.
+    var isDebugReplay = false
     private var currentStep: OnboardingStep = .wow
     /// Anchor for the `onboarding_completed` duration metric (time-to-value, plan §6).
     private let presentedAt = Date()
@@ -39,6 +44,7 @@ final class OnboardingViewController: UIViewController {
     }()
     private lazy var enableViewController: OnboardingEnableViewController = {
         let vc = OnboardingEnableViewController()
+        vc.suppressAutoAdvanceForReplay = isDebugReplay
         vc.onEnabled = { [weak self] in self?.advance(from: .enable) }
         // Deferring ("I'll do this later") advances the flow without faking enablement — the Home
         // Instructions row remains the standing recovery path (plan §5).

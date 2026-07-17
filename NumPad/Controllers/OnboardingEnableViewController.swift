@@ -20,6 +20,12 @@ final class OnboardingEnableViewController: UIViewController {
     /// — this is a distinct callback so the container can advance the flow without the caller
     /// mistaking it for success (Home's Instructions row remains the standing recovery path).
     var onDeferred: (() -> Void)?
+    /// Set by the container for the DEBUG replay route: the wizard is being reviewed on a
+    /// device/simulator where the keyboard is usually ALREADY enabled, and auto-advancing would
+    /// confetti straight past the very step the replay exists to show. With this set, the step
+    /// just renders and waits — "I'll do this later" (or Skip) advances. Never set on the organic
+    /// first-run flow, so the real auto-skip/celebration behavior is untouched.
+    var suppressAutoAdvanceForReplay = false
 
     private let headlineLabel = UILabel()
     private let subLabel = UILabel()
@@ -223,7 +229,7 @@ final class OnboardingEnableViewController: UIViewController {
     }
 
     private func checkEnablement() {
-        guard !didAdvance else { return }
+        guard !didAdvance, !suppressAutoAdvanceForReplay else { return }
 
         if OnboardingEnableStep.shouldAutoAdvance(keyboardEnabled: Keyboard.isKeyboardEnabled, alreadyAdvanced: didAdvance) {
             celebrateAndAdvance()
@@ -481,7 +487,7 @@ private final class SettingsWalkthroughCardView: UIView {
         generation += 1
         let myGeneration = generation
 
-        guard !UIAccessibility.isReduceMotionEnabled else {
+        guard !Self.staticPresentationRequired else {
             animatedContainer.isHidden = true
             staticFallbackStack.isHidden = false
             isAccessibilityElement = false
@@ -506,6 +512,18 @@ private final class SettingsWalkthroughCardView: UIView {
     /// Stops the loop (any in-flight scheduled steps recognize the generation bump and bail).
     func stopAnimating() {
         generation += 1
+    }
+
+    /// Reduce Motion, or the `-calmOnboardingForUITest` launch argument — the forever-looping
+    /// walkthrough keeps the app from ever going quiescent, which stalls XCUITest's element
+    /// queries on some simulator runtimes (see `DebugDeepLinkRoute.shouldCalmOnboardingForUITest`).
+    private static var staticPresentationRequired: Bool {
+        if UIAccessibility.isReduceMotionEnabled { return true }
+        #if DEBUG
+        return DebugDeepLinkRoute.shouldCalmOnboardingForUITest
+        #else
+        return false
+        #endif
     }
 
     private func runLoop(generation: Int, index: Int) {

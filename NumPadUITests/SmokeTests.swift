@@ -32,9 +32,12 @@ final class SmokeTests: XCTestCase {
     }
 
     /// Shared launch for every onboarding smoke: un-entitled, with the fresh replay route making
-    /// the wizard appear deterministically after the splash/launch sequence settles.
+    /// the wizard appear deterministically after the splash/launch sequence settles, and the
+    /// calm-for-UITest switch keeping every step queryable (static loops, no missions auto-focus).
+    /// The replay route also suppresses ENABLE's auto-advance, so the step is assertable even on
+    /// simulators where the NumPad keyboard is already enabled (this one, after any E2E run).
     private func launchOnboarding() -> XCUIApplication {
-        launchNumPad(debugRoutes: ["entitle?pro=0", "onboarding?fresh=1"])
+        launchNumPad(calmOnboarding: true, debugRoutes: ["entitle?pro=0", "onboarding?fresh=1"])
     }
 
     // MARK: - Onboarding: happy path (browse packs, confirm the look, reach ENABLE)

@@ -20,11 +20,19 @@ extension XCTestCase {
     /// interactive first-run flow; pass `skipOnboarding: false` for a test that wants onboarding.
     /// `debugRoutes` are applied in order (e.g. `["entitle?pro=1", "preset?value=kiosk", "typing"]`).
     @discardableResult
-    func launchNumPad(skipOnboarding: Bool = true, debugRoutes: [String] = []) -> XCUIApplication {
+    func launchNumPad(skipOnboarding: Bool = true, calmOnboarding: Bool = false, debugRoutes: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         var arguments: [String] = []
         if skipOnboarding {
             arguments.append("-skipOnboarding")
+        }
+        if calmOnboarding {
+            // Two XCUITest hazards, one switch (see DebugDeepLinkRoute.shouldCalmOnboardingForUITest):
+            // looping choreography (WOW montage / ENABLE walkthrough) keeps the app from going
+            // quiescent, and the MISSIONS auto-focus wedges the input session on hardware-keyboard
+            // simulators with a third-party keyboard active — either way element queries die with
+            // "Failed to get matching snapshots". Static fallbacks + no auto-focus avoid both.
+            arguments.append("-calmOnboardingForUITest")
         }
         for route in debugRoutes {
             arguments.append("-debugRoute")

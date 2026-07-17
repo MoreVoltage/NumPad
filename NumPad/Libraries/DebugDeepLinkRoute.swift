@@ -115,5 +115,20 @@ enum DebugDeepLinkRoute: Equatable {
     static var shouldSkipOnboarding: Bool {
         ProcessInfo.processInfo.arguments.contains("-skipOnboarding")
     }
+
+    /// `-calmOnboardingForUITest` launch argument: onboarding renders UITest-safe. Two effects:
+    ///  1. Looping choreography (the WOW montage, the ENABLE Settings-walkthrough) uses its static
+    ///     Reduce Motion fallback — a forever-looping animation means the app never goes fully
+    ///     quiescent for XCUITest.
+    ///  2. The MISSIONS step does NOT auto-focus its text field. On a simulator with the hardware
+    ///     keyboard connected and a third-party keyboard as the active input mode, focusing a
+    ///     field wedges the input session (no keyboard ever raises — reproduced standalone via the
+    ///     debug typing surface, 2026-07-17), after which EVERY XCUITest element query dies with
+    ///     "Failed to get matching snapshots: Timed out while evaluating UI query".
+    /// One-shot animations (step transitions, mission ticks, the finish build-up) are unaffected —
+    /// they settle on their own.
+    static var shouldCalmOnboardingForUITest: Bool {
+        ProcessInfo.processInfo.arguments.contains("-calmOnboardingForUITest")
+    }
 }
 #endif
