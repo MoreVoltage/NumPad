@@ -39,7 +39,9 @@ final class SmokeTests: XCTestCase {
     /// steps spliced in between, each handled by conditional existence rather than assumed present.
     func testOnboardingHappyPath_laterAndContinueReachEnable() throws {
         let app = launchNumPad(skipOnboarding: false, debugRoutes: ["entitle?pro=0"])
-        // Capture WOW before the helper taps Continue — after the tap this would show FREE PACK.
+        // Capture WOW after it actually presents (launch shows the splash first) but before the
+        // helper taps Continue — after the tap this would show FREE PACK.
+        _ = app.buttons["onboarding.wow.continue"].waitForExistence(timeout: 10)
         attachScreenshot(named: "onboarding-01-wow")
         try tapOnboardingWowContinueOrSkip(app)
 

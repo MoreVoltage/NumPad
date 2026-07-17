@@ -119,6 +119,12 @@ final class OnboardingKeyboardMockView: UIView {
     /// of `keyViewsByLabel` before repopulating it (the 3 digit rows + bottom row never change).
     private var currentPackLabels: [String] = []
 
+    /// Set by `overrideTheme(_:)`. `nil` (the default) means "follow the persisted/automatic
+    /// theme" — every color computation below reads `effectiveTheme`, never
+    /// `KeyboardTheme.selectedOrAutomatic` directly, so a non-nil override transparently wins.
+    private var themeOverride: KeyboardTheme?
+    private var effectiveTheme: KeyboardTheme { themeOverride ?? KeyboardTheme.selectedOrAutomatic }
+
     override init(frame: CGRect) {
         super.init(frame: frame)
         // DISPLAY-ONLY: this view narrates, it never responds. Belt-and-suspenders with the
@@ -148,6 +154,25 @@ final class OnboardingKeyboardMockView: UIView {
         keyViewsByLabel[label]?.flash()
     }
 
+    /// Re-renders key/background colors using `theme` instead of the persisted selection — used to
+    /// preview a tapped-but-not-applied swatch. `nil` reverts to following
+    /// `KeyboardTheme.selectedOrAutomatic` again. Animated as a quick crossfade unless Reduce
+    /// Motion is on, in which case the swap is instant.
+    func overrideTheme(_ theme: KeyboardTheme?) {
+        themeOverride = theme
+        applyThemeColors(animated: true)
+    }
+
+    /// Re-renders just the pack row's colors — call after `UserPrefs.highContrastPackRow` changes
+    /// elsewhere (e.g. the LOOK step's toggle) so an already-rendered pack row picks up the new
+    /// styling without a full pack swap. No-op when no pack row is currently showing.
+    func refreshPackRowStyling() {
+        let (fill, text) = Self.effectiveColors(for: .pack, theme: effectiveTheme, highContrastEnabled: UserPrefs.highContrastPackRow)
+        for label in currentPackLabels {
+            keyViewsByLabel[label]?.applyColors(fill: fill, textColor: text)
+        }
+    }
+
     /// Resets to a clean baseline. Safe to call repeatedly.
     func startAnimating() {
         resetKeyHighlights()
@@ -168,7 +193,7 @@ final class OnboardingKeyboardMockView: UIView {
     // MARK: Layout construction
 
     private func buildLayout() {
-        let theme = KeyboardTheme.selectedOrAutomatic
+        let theme = effectiveTheme
         backgroundColor = Self.panelColor(for: theme)
         layer.cornerRadius = 16
         clipsToBounds = true
@@ -219,7 +244,7 @@ final class OnboardingKeyboardMockView: UIView {
     /// rule — this view has no hand-typed key labels of its own.
     private func rebuildStaticRows() {
         let layout = OnboardingMockLayout.build(pack: nil)
-        let theme = KeyboardTheme.selectedOrAutomatic
+        let theme = effectiveTheme
 
         for row in layout.numberRows {
             let rowStack = UIStackView()
@@ -242,7 +267,7 @@ final class OnboardingKeyboardMockView: UIView {
     /// so a `pressKey` call immediately after `setPack` always finds its target, even while the
     /// visual fade-in is still in flight.
     private func applyPackRow(_ keys: [OnboardingMockLayout.Key]?, animated: Bool) {
-        let theme = KeyboardTheme.selectedOrAutomatic
+        let theme = effectiveTheme
 
         currentPackLabels.forEach { keyViewsByLabel.removeValue(forKey: $0) }
         packRowStack.arrangedSubviews.forEach { view in
@@ -273,10 +298,40 @@ final class OnboardingKeyboardMockView: UIView {
 
     private func makeKeyView(for key: OnboardingMockLayout.Key, theme: KeyboardTheme) -> MockKeyView {
         let keyView = MockKeyView()
-        let (fill, text) = Self.colors(for: key.kind, theme: theme)
+        let (fill, text) = Self.effectiveColors(for: key.kind, theme: theme, highContrastEnabled: UserPrefs.highContrastPackRow)
         keyView.configure(key: key, iconName: Self.iconName(for: key), fill: fill, textColor: text)
         keyViewsByLabel[key.label] = keyView
         return keyView
+    }
+
+    /// Re-colors every currently-rendered key (and the panel background) for `effectiveTheme`.
+    /// Used by `overrideTheme(_:)` — a crossfade of the whole view's contents unless Reduce Motion
+    /// is on, in which case the swap is instant.
+    private func applyThemeColors(animated: Bool) {
+        let theme = effectiveTheme
+        let highContrastEnabled = UserPrefs.highContrastPackRow
+
+        let staticLayout = OnboardingMockLayout.build(pack: nil)
+        let staticKeys = staticLayout.numberRows.flatMap { $0 } + staticLayout.bottomRow
+
+        let apply = {
+            self.backgroundColor = Self.panelColor(for: theme)
+            for key in staticKeys {
+                guard let keyView = self.keyViewsByLabel[key.label] else { continue }
+                let (fill, text) = Self.effectiveColors(for: key.kind, theme: theme, highContrastEnabled: highContrastEnabled)
+                keyView.applyColors(fill: fill, textColor: text)
+            }
+            let (packFill, packText) = Self.effectiveColors(for: .pack, theme: theme, highContrastEnabled: highContrastEnabled)
+            for label in self.currentPackLabels {
+                self.keyViewsByLabel[label]?.applyColors(fill: packFill, textColor: packText)
+            }
+        }
+
+        guard animated, !UIAccessibility.isReduceMotionEnabled else {
+            apply()
+            return
+        }
+        UIView.transition(with: self, duration: 0.25, options: [.transitionCrossDissolve, .curveEaseOut], animations: apply)
     }
 
     private static func iconName(for key: OnboardingMockLayout.Key) -> String? {
@@ -303,6 +358,16 @@ final class OnboardingKeyboardMockView: UIView {
             let fill = theme == .black ? UIColor(white: 0.36, alpha: 1) : base
             return (fill, text)
         }
+    }
+
+    /// Layers the "High-contrast pack row" preference on top of `colors(for:theme:)`, mirroring
+    /// `Cell.effectiveScheme` (Keyboard/Views/Cell.swift) — that file lives only in the Keyboard
+    /// target and can't be imported here, so the same accent-background/white-text override is
+    /// re-derived by hand. Only `.pack` (row-0 pack-row) keys are affected, matching the real
+    /// keyboard's `isPackRow` condition exactly.
+    private static func effectiveColors(for kind: OnboardingMockLayout.KeyKind, theme: KeyboardTheme, highContrastEnabled: Bool) -> (fill: UIColor, text: UIColor) {
+        guard kind == .pack, highContrastEnabled else { return colors(for: kind, theme: theme) }
+        return (UIColor.primary, .white)
     }
 
     private static func panelColor(for theme: KeyboardTheme) -> UIColor {
@@ -420,5 +485,15 @@ private final class MockKeyView: UIView {
         layer.removeAllAnimations()
         backgroundColor = normalBackground
         transform = .identity
+    }
+
+    /// Re-colors this key in place — background + text/icon tint only, content untouched. Used for
+    /// theme-override crossfades and high-contrast pack-row re-styling, neither of which changes a
+    /// key's label/icon.
+    func applyColors(fill: UIColor, textColor: UIColor) {
+        normalBackground = fill
+        backgroundColor = fill
+        label.textColor = textColor
+        iconView.tintColor = textColor
     }
 }

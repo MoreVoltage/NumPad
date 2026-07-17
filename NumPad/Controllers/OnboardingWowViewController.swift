@@ -17,7 +17,7 @@ final class OnboardingWowViewController: UIViewController {
 
     private let mockView = OnboardingKeyboardMockView()
     private let scenarioCard = ScenarioCardView()
-    private lazy var pipRow = ScenarioPipRow(titles: Self.scenarios.map { $0.title })
+    private lazy var chipRow = ScenarioChipRow(scenarios: Self.scenarios)
 
     private static let scenarios: [Scenario] = Scenario.montage()
     private static let scenarioDuration: TimeInterval = 4.0
@@ -33,7 +33,7 @@ final class OnboardingWowViewController: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
         buildLayout()
-        pipRow.onSelect = { [weak self] index in self?.jumpToScenario(index) }
+        chipRow.onSelect = { [weak self] index in self?.jumpToScenario(index) }
 
         // Started here (rather than viewWillAppear/viewDidAppear) because this step is added to the
         // onboarding container as a child view controller — later steps are swapped in after the
@@ -71,7 +71,7 @@ final class OnboardingWowViewController: UIViewController {
         subtitleLabel.translatesAutoresizingMaskIntoConstraints = false
 
         scenarioCard.translatesAutoresizingMaskIntoConstraints = false
-        pipRow.translatesAutoresizingMaskIntoConstraints = false
+        chipRow.translatesAutoresizingMaskIntoConstraints = false
         mockView.translatesAutoresizingMaskIntoConstraints = false
 
         let continueButton = UIButton(type: .system)
@@ -84,15 +84,48 @@ final class OnboardingWowViewController: UIViewController {
         continueButton.accessibilityIdentifier = "onboarding.wow.continue"
         continueButton.addTarget(self, action: #selector(continueTapped), for: .touchUpInside)
 
+        // Groups the scenario card + chip row into a single block that gets centered as a *unit* in
+        // whatever room is left between the subtitle and the keyboard mock (`montageContainer`
+        // below) — this is the fix for the "everything hugs the bottom, dead space under the
+        // subtitle" defect: previously both edges of that block were only loosely bounded
+        // (`>=`/`<=`, nothing pulling toward the middle), so the layout engine was free to (and did)
+        // resolve all the slack as one gap above the block instead of splitting it.
+        let montageStack = UIStackView(arrangedSubviews: [scenarioCard, chipRow])
+        montageStack.axis = .vertical
+        montageStack.spacing = 14
+        montageStack.translatesAutoresizingMaskIntoConstraints = false
+
+        let montageContainer = UIView()
+        montageContainer.translatesAutoresizingMaskIntoConstraints = false
+        montageContainer.addSubview(montageStack)
+
         view.addSubview(headlineLabel)
         view.addSubview(subtitleLabel)
-        view.addSubview(scenarioCard)
-        view.addSubview(pipRow)
+        view.addSubview(montageContainer)
         view.addSubview(mockView)
         view.addSubview(continueButton)
 
+        // Centering the stack's midpoint is intentionally NOT required priority: on a device/type-
+        // size combination too short to fit the group at its natural size, this constraint yields
+        // first (rather than the safety pins below breaking or an unrelated required constraint
+        // getting silently dropped elsewhere), and the group just settles flush against the top of
+        // its container instead of centering.
+        let centerMontage = montageStack.centerYAnchor.constraint(equalTo: montageContainer.centerYAnchor)
+        centerMontage.priority = .defaultHigh
+
+        // Safety pins keeping the stack inside its container even when there isn't enough slack to
+        // center it. One notch below required so that on a truly cramped screen THIS is what gives
+        // (a few points of visual overlap at worst), never a required constraint elsewhere.
+        let safetyPriority = UILayoutPriority(999)
+        let stackFitsTop = montageStack.topAnchor.constraint(greaterThanOrEqualTo: montageContainer.topAnchor)
+        stackFitsTop.priority = safetyPriority
+        let stackFitsBottom = montageStack.bottomAnchor.constraint(lessThanOrEqualTo: montageContainer.bottomAnchor)
+        stackFitsBottom.priority = safetyPriority
+
         NSLayoutConstraint.activate([
-            headlineLabel.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 64),
+            // Headline/subtitle anchor near the top, clearing the container's dots row the same way
+            // the other onboarding steps do.
+            headlineLabel.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 88),
             headlineLabel.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 32),
             headlineLabel.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -32),
 
@@ -100,22 +133,32 @@ final class OnboardingWowViewController: UIViewController {
             subtitleLabel.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 32),
             subtitleLabel.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -32),
 
-            scenarioCard.topAnchor.constraint(greaterThanOrEqualTo: subtitleLabel.bottomAnchor, constant: 28),
-            scenarioCard.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 28),
-            scenarioCard.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -28),
-
-            pipRow.topAnchor.constraint(equalTo: scenarioCard.bottomAnchor, constant: 14),
-            pipRow.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-
-            mockView.topAnchor.constraint(equalTo: pipRow.bottomAnchor, constant: 20),
-            mockView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 24),
-            mockView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -24),
-            mockView.bottomAnchor.constraint(lessThanOrEqualTo: continueButton.topAnchor, constant: -24),
-
+            // CTA pinned to the bottom...
             continueButton.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 32),
             continueButton.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -32),
             continueButton.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -32),
-            continueButton.heightAnchor.constraint(equalToConstant: 52)
+            continueButton.heightAnchor.constraint(equalToConstant: 52),
+
+            // ...keyboard snug above it (an exact gap, not a ceiling, so the mock's own natural size
+            // — which flexes ±the pack row's height as scenarios rotate — never leaves a stray gap
+            // to the CTA; that flex is absorbed upward, into `montageContainer`'s height, below).
+            mockView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 24),
+            mockView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -24),
+            mockView.bottomAnchor.constraint(equalTo: continueButton.topAnchor, constant: -24),
+
+            // The montage container's height IS the leftover space between the subtitle and the
+            // keyboard (both edges pinned, not bounded) — everything inside it centers within that,
+            // rather than the container inheriting size ambiguity from its content.
+            montageContainer.topAnchor.constraint(equalTo: subtitleLabel.bottomAnchor, constant: 20),
+            montageContainer.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 28),
+            montageContainer.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -28),
+            montageContainer.bottomAnchor.constraint(equalTo: mockView.topAnchor, constant: -20),
+
+            montageStack.leadingAnchor.constraint(equalTo: montageContainer.leadingAnchor),
+            montageStack.trailingAnchor.constraint(equalTo: montageContainer.trailingAnchor),
+            stackFitsTop,
+            stackFitsBottom,
+            centerMontage
         ])
     }
 
@@ -139,7 +182,7 @@ final class OnboardingWowViewController: UIViewController {
         mockView.stopAnimating()
     }
 
-    /// A pip tap jumps straight to that scenario and restarts the rotation timer from there,
+    /// A chip tap jumps straight to that scenario and restarts the rotation timer from there,
     /// regardless of whether Reduce Motion is on.
     private func jumpToScenario(_ index: Int) {
         guard Self.scenarios.indices.contains(index) else { return }
@@ -161,7 +204,7 @@ final class OnboardingWowViewController: UIViewController {
         guard generation == self.generation else { return }
         let scenario = Self.scenarios[index]
         currentIndex = index
-        pipRow.setActiveIndex(index)
+        chipRow.setActiveIndex(index)
         scenarioCard.configure(scenario: scenario)
         mockView.setPack(scenario.pack)
 
@@ -224,7 +267,7 @@ final class OnboardingWowViewController: UIViewController {
 
     private func showStatic(index: Int, animated: Bool) {
         let scenario = Self.scenarios[index]
-        pipRow.setActiveIndex(index)
+        chipRow.setActiveIndex(index)
         mockView.setPack(scenario.pack) // setPack is itself Reduce-Motion-aware (instant swap)
 
         guard animated else {
@@ -254,6 +297,9 @@ private struct ScenarioStep {
 private struct Scenario {
     let emoji: String
     let title: String
+    /// Short label for the scenario chip row (distinct from `title` — "Cards" vs. "Card entry" —
+    /// since the chip has to read at a glance next to an emoji in a fixed-width capsule).
+    let chipTitle: String
     /// `nil` renders the default numpad (no pack row) — accurate for contexts that don't reach for
     /// a pack (cards, spreadsheets).
     let pack: KeyboardType?
@@ -263,6 +309,8 @@ private struct Scenario {
     let accessibilityDescription: String
 
     var fullDisplayText: String { steps.map { $0.insertedText }.joined() }
+    /// "💳 Cards" — the chip's full display text.
+    var chipDisplayText: String { "\(emoji) \(chipTitle)" }
 }
 
 private extension Scenario {
@@ -272,6 +320,7 @@ private extension Scenario {
             Scenario(
                 emoji: "💳",
                 title: NSLocalizedString("Card entry", comment: "Onboarding WELCOME montage scenario 1 title"),
+                chipTitle: NSLocalizedString("Cards", comment: "Onboarding WELCOME montage scenario 1 short chip label"),
                 pack: nil,
                 steps: typedSteps("4111 4111 4111 1111"),
                 resultText: nil,
@@ -280,6 +329,7 @@ private extension Scenario {
             Scenario(
                 emoji: "📊",
                 title: NSLocalizedString("Spreadsheets", comment: "Onboarding WELCOME montage scenario 2 title"),
+                chipTitle: NSLocalizedString("Sheets", comment: "Onboarding WELCOME montage scenario 2 short chip label"),
                 pack: nil,
                 steps: typedSteps("1,284.50"),
                 resultText: nil,
@@ -288,6 +338,7 @@ private extension Scenario {
             Scenario(
                 emoji: "🧮",
                 title: NSLocalizedString("Quick math", comment: "Onboarding WELCOME montage scenario 3 title"),
+                chipTitle: NSLocalizedString("Math", comment: "Onboarding WELCOME montage scenario 3 short chip label"),
                 pack: .math,
                 steps: typedSteps("25×4=", keyOverrides: ["×": "*"]),
                 resultText: mathResultText(),
@@ -296,6 +347,7 @@ private extension Scenario {
             Scenario(
                 emoji: "🧾",
                 title: NSLocalizedString("Invoices & codes", comment: "Onboarding WELCOME montage scenario 4 title"),
+                chipTitle: NSLocalizedString("Invoices", comment: "Onboarding WELCOME montage scenario 4 short chip label"),
                 pack: .finance,
                 steps: typedSteps("$128.50"),
                 resultText: nil,
@@ -449,44 +501,66 @@ private final class ScenarioCardView: UIView {
     }
 }
 
-// MARK: - Scenario pip row
+// MARK: - Scenario chip row
 
-/// The only interactive element in the montage — the keyboard mock itself never is. Tapping a pip
-/// jumps straight to that scenario and restarts the rotation timer.
-private final class ScenarioPipRow: UIView {
-    private var pips: [UIButton] = []
+/// The only interactive element in the montage besides the CTA — the keyboard mock itself never is.
+/// Tapping a chip jumps straight to that scenario and restarts the rotation timer. Labeled capsule
+/// chips rather than bare dots, so this doesn't read as a second, unexplained dots row sitting right
+/// under the onboarding container's own step indicator.
+private final class ScenarioChipRow: UIView {
+    private var chips: [UIButton] = []
     var onSelect: ((Int) -> Void)?
 
-    init(titles: [String]) {
+    init(scenarios: [Scenario]) {
         super.init(frame: .zero)
 
-        let stack = UIStackView()
-        stack.axis = .horizontal
-        stack.spacing = 10
-        stack.translatesAutoresizingMaskIntoConstraints = false
+        let chipStack = UIStackView()
+        chipStack.axis = .horizontal
+        chipStack.spacing = 6
+        chipStack.alignment = .center
+        chipStack.translatesAutoresizingMaskIntoConstraints = false
 
-        for (index, title) in titles.enumerated() {
-            let pip = UIButton(type: .system)
-            pip.tag = index
-            pip.layer.cornerRadius = 4
-            pip.backgroundColor = UIColor.secondaryLabel.withAlphaComponent(0.3)
-            pip.accessibilityIdentifier = "onboarding.wow.pip.\(index)"
-            pip.accessibilityLabel = String(format: NSLocalizedString("Scenario %d: %@", comment: "Onboarding WELCOME montage pip accessibility label; placeholders are the scenario number and title"), index + 1, title)
-            pip.accessibilityTraits = .button
-            pip.translatesAutoresizingMaskIntoConstraints = false
-            pip.widthAnchor.constraint(equalToConstant: 8).isActive = true
-            pip.heightAnchor.constraint(equalToConstant: 8).isActive = true
-            pip.addTarget(self, action: #selector(tapped(_:)), for: .touchUpInside)
-            pips.append(pip)
-            stack.addArrangedSubview(pip)
+        for (index, scenario) in scenarios.enumerated() {
+            let chip = ScenarioChipRow.makeChip(for: scenario, index: index)
+            chip.addTarget(self, action: #selector(tapped(_:)), for: .touchUpInside)
+            chips.append(chip)
+            chipStack.addArrangedSubview(chip)
         }
 
-        addSubview(stack)
+        // Wrapped in a non-bouncing scroll view as a guard: at default sizes the four compact chips
+        // fit a 320pt-wide screen and this just centers them (see the content-vs-frame width
+        // constraint below); at larger Dynamic Type sizes it becomes an actual horizontal scroller
+        // instead of wrapping or clipping.
+        let scrollView = UIScrollView()
+        scrollView.showsHorizontalScrollIndicator = false
+        scrollView.showsVerticalScrollIndicator = false
+        scrollView.bounces = false
+        scrollView.alwaysBounceHorizontal = false
+        scrollView.alwaysBounceVertical = false
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+
+        addSubview(scrollView)
+        scrollView.addSubview(chipStack)
+
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
-            stack.topAnchor.constraint(equalTo: topAnchor),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor)
+            scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            scrollView.topAnchor.constraint(equalTo: topAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
+            // Self-sizes to the chips' natural height — no magic-number height constant to keep in
+            // sync with the chips' own font/insets.
+            heightAnchor.constraint(equalTo: chipStack.heightAnchor),
+
+            chipStack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor),
+            chipStack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor),
+            chipStack.leadingAnchor.constraint(greaterThanOrEqualTo: scrollView.contentLayoutGuide.leadingAnchor),
+            chipStack.trailingAnchor.constraint(lessThanOrEqualTo: scrollView.contentLayoutGuide.trailingAnchor),
+            chipStack.centerXAnchor.constraint(equalTo: scrollView.contentLayoutGuide.centerXAnchor),
+            // The content guide is never narrower than the visible frame, so shorter-than-frame
+            // content centers instead of hugging the leading edge; wider content (large Dynamic Type)
+            // simply grows the content guide past the frame and scrolls, per the leading/trailing
+            // `>=`/`<=` above.
+            scrollView.contentLayoutGuide.widthAnchor.constraint(greaterThanOrEqualTo: scrollView.frameLayoutGuide.widthAnchor)
         ])
     }
 
@@ -494,12 +568,47 @@ private final class ScenarioPipRow: UIView {
         fatalError("init(coder:) has not been implemented")
     }
 
+    private static func makeChip(for scenario: Scenario, index: Int) -> UIButton {
+        let chip = UIButton(type: .system)
+        chip.tag = index
+        chip.setTitle(scenario.chipDisplayText, for: .normal)
+        chip.titleLabel?.font = .preferredFont(for: .footnote, weight: .regular)
+        chip.titleLabel?.adjustsFontForContentSizeCategory = true
+        // Guards against Dynamic Type pushing a chip past its width cap below — shrinks the text
+        // instead of clipping/truncating it.
+        chip.titleLabel?.adjustsFontSizeToFitWidth = true
+        chip.titleLabel?.minimumScaleFactor = 0.7
+        chip.titleLabel?.lineBreakMode = .byClipping
+        chip.contentEdgeInsets = UIEdgeInsets(top: 5, left: 10, bottom: 5, right: 10)
+        chip.backgroundColor = .tertiarySystemFill
+        chip.titleColor = .secondaryLabel
+        chip.layer.cornerRadius = 14
+        chip.layer.masksToBounds = true
+        chip.translatesAutoresizingMaskIntoConstraints = false
+        chip.widthAnchor.constraint(lessThanOrEqualToConstant: 110).isActive = true
+        chip.accessibilityIdentifier = "onboarding.wow.chip.\(index)"
+        chip.accessibilityLabel = String(format: NSLocalizedString("Scenario: %@", comment: "Onboarding WELCOME montage chip accessibility label; placeholder is the scenario's short title"), scenario.chipTitle)
+        chip.accessibilityTraits = .button
+        return chip
+    }
+
+    /// A chip tap jumps straight to that scenario — see
+    /// `OnboardingWowViewController.jumpToScenario(_:)`, which also restarts the rotation timer.
     func setActiveIndex(_ index: Int) {
-        for (i, pip) in pips.enumerated() {
-            let active = i == index
-            pip.backgroundColor = active ? .primary : UIColor.secondaryLabel.withAlphaComponent(0.3)
-            pip.accessibilityTraits = active ? [.button, .selected] : .button
+        let applyState = {
+            for (i, chip) in self.chips.enumerated() {
+                let active = i == index
+                chip.backgroundColor = active ? .primary : .tertiarySystemFill
+                chip.titleColor = active ? .white : .secondaryLabel
+                chip.titleLabel?.font = .preferredFont(for: .footnote, weight: active ? .semibold : .regular)
+                chip.accessibilityTraits = active ? [.button, .selected] : .button
+            }
         }
+        guard !UIAccessibility.isReduceMotionEnabled else {
+            applyState()
+            return
+        }
+        UIView.transition(with: self, duration: 0.25, options: [.transitionCrossDissolve, .allowUserInteraction], animations: applyState)
     }
 
     @objc private func tapped(_ sender: UIButton) {
