@@ -1,7 +1,7 @@
 # Onboarding 2.0 — "Spectacle, Zero-Fail" Plan
 
-**Date:** 2026-07-16 (rev 2 — owner notes applied)
-**Status:** DRAFT — for owner review (mockups accompany this doc)
+**Date:** 2026-07-16 (rev 3, 2026-07-17 — packs showcase replaces the free-pack claim)
+**Status:** APPROVED — rev-3 mockups implemented on `feat/onboarding-2`
 **Scope:** Container-app first-run onboarding + one product change it requires (the free-pack claim). Keyboard extension logic untouched except reading one new entitlement flag it already knows how to read. Builds on the existing WOW → ENABLE → TRY IT architecture (`OnboardingFlow`, `OnboardingViewController` + step children).
 
 **Rev 2 changes (owner notes):**
@@ -9,6 +9,12 @@
 2. Step 2 becomes **"Pick your free pack"** — every user chooses one paid pack to own free. New entitlement work package in §4.
 3. **Keyboard accuracy everywhere:** every onboarding rendering of the keyboard is built from the real layout data (`Item.all(type:)` / `PackKeys.symbols(for:)`) so it can never drift. Plus a new **high-contrast pack row** user option.
 4. Finish screen shows a **numpad**, not a QWERTY glyph.
+
+**Rev 3 changes (owner decision 2026-07-17):**
+1. The **free-pack claim is OUT** — the claim added a one-shot entitlement mechanism, and the finish build-up couldn't crown for skippers (stage 3 was skipped with no claim). **Math is the universal free pack.**
+2. Step 2 becomes a **PACKS showcase**: a grid of the six pack cards, each tappable to a per-pack "in action" demo — a STATIC SCREEN (never a live keyboard rendering): 1-2 scenario scenes in the montage's visual language, the pack's real symbols as chips (from `PackKeys`; `DateTimeTokens` labels for Date & Time), a one-liner, and the price ("$1.99 · or included with Pro"), plus a quiet ⭐ Pro row on the grid. Detail state is an **in-place swap** ("Back to packs" returns); Continue always advances from either state. `OnboardingStep.freePack` → `.packs` (analytics value migrated to "packs"; the flow never shipped) and the conditional skip routing is gone — every step now shows unconditionally.
+3. Finish build-up stage 3 **always crowns with the Math pack row** (single-sourced from `OnboardingMockLayout.build(pack: .math)`); the "You claimed X" ghost line is gone; the missions convert-variant now keys on real Units/Cooking **entitlement**, not the defunct claim.
+4. The shipped free-pack entitlement core + Packs/Store claim surfaces are **SHELVED, not removed**: `free_pack_enabled` RC defaults **off** (dormant future promo lever); `FreePackTests` keep it honest.
 
 ---
 
@@ -30,7 +36,7 @@ Handoff: `completion` → `ViewController.presentFirstRunUpsellIfNeeded` (un-per
 - **Zero-fail** = every step has a skip, every failure state has a named recovery, and the one genuinely hard step (iOS Settings) gets the full choreography budget.
 - **Paid-app respect** = the user already paid. Step 1 congratulates the purchase; step 2 hands them real value (a free pack of their choosing) before we ask them to do anything.
 
-Psychological spine: **Congratulate → Give (free pack) → Personalize → The One Hard Step → Guided first success → Earned upsell.**
+Psychological spine: **Congratulate → Show the catalog (Math is already theirs) → Personalize → The One Hard Step → Guided first success → Earned upsell.**
 
 Target: **under 90 seconds** from first launch to typing with their own themed keyboard.
 

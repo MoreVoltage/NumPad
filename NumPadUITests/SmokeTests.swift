@@ -7,15 +7,14 @@
 //  around afterwards as a cheap sanity check for the harness.
 //
 //  Also home to the Onboarding 2.0 smoke coverage (docs/plans/2026-07-16-onboarding-spectacle-plan.md
-//  §Phase 6: "extend NumPadUITests smoke — each step reachable/skippable"). The 5-step flow is
-//  WOW -> FREE PACK -> LOOK -> ENABLE -> TRY IT, where FREE PACK only appears when the claim offer
-//  is active (fresh un-entitled install, RC on) — see `OnboardingStep.nextStep(after:freePackOfferActive:)`.
-//  None of WOW/FREE PACK's gating state can be forced deterministically from UITest land (no debug
-//  route resets the one-shot `onboardingShown`/`claimedFreePack` app-group flags, or live keyboard
-//  enablement), so every onboarding test here treats each gate as conditional-existence: tap through
-//  if present, otherwise treat it as already resolved/skipped by the container. See
-//  `tapOnboardingWowContinueOrSkip` (UITestSupport.swift) for the full reasoning on why WOW itself
-//  needs the same treatment.
+//  §Phase 6: "extend NumPadUITests smoke — each step reachable/skippable"). The 5-step rev-3 flow is
+//  WOW -> PACKS -> LOOK -> ENABLE -> TRY IT; every step now shows unconditionally (the PACKS
+//  showcase replaced the conditionally-present FREE PACK claim). Each onboarding test launches with
+//  `-debugRoute "onboarding?fresh=1"`, which resets the one-shot `onboardingShown` flag and
+//  presents the wizard after launch settles — so these run deterministically regardless of test
+//  order or whether the simulator was freshly erased (no more XCTSkip ladders or
+//  uninstall-between-runs). `-skipOnboarding` (the launchNumPad default) keeps the ORGANIC
+//  first-run presentation out of the way so the replay route is the only wizard on screen.
 //
 
 import XCTest
@@ -32,72 +31,72 @@ final class SmokeTests: XCTestCase {
         attachScreenshot(named: "00-smoke-launch")
     }
 
-    // MARK: - Onboarding: happy path (skip the claim, confirm the look, reach ENABLE)
+    /// Shared launch for every onboarding smoke: un-entitled, with the fresh replay route making
+    /// the wizard appear deterministically after the splash/launch sequence settles.
+    private func launchOnboarding() -> XCUIApplication {
+        launchNumPad(debugRoutes: ["entitle?pro=0", "onboarding?fresh=1"])
+    }
 
-    /// WOW -> (FREE PACK, skipped via "Decide later") -> (LOOK, confirmed via "Continue") -> ENABLE.
-    /// Mirrors the pre-5-step smoke's shape (reach WOW, continue, land on ENABLE) with the two new
-    /// steps spliced in between, each handled by conditional existence rather than assumed present.
-    func testOnboardingHappyPath_laterAndContinueReachEnable() throws {
-        let app = launchNumPad(skipOnboarding: false, debugRoutes: ["entitle?pro=0"])
+    // MARK: - Onboarding: happy path (browse packs, confirm the look, reach ENABLE)
+
+    /// WOW -> (PACKS, continued past) -> (LOOK, confirmed via "Continue") -> ENABLE. Every step is
+    /// asserted present — the replay route makes the whole flow deterministic.
+    func testOnboardingHappyPath_packsAndLookReachEnable() throws {
+        let app = launchOnboarding()
         // Capture WOW after it actually presents (launch shows the splash first) but before the
-        // helper taps Continue — after the tap this would show FREE PACK.
+        // helper taps Continue — after the tap this would show PACKS.
         _ = app.buttons["onboarding.wow.continue"].waitForExistence(timeout: 10)
         attachScreenshot(named: "onboarding-01-wow")
         try tapOnboardingWowContinueOrSkip(app)
 
-        // FREE PACK: tap "Decide later" only if the claim offer is active this run — deterministic,
-        // no entitlement state needed either way.
-        let freePackLater = app.buttons["onboarding.freePack.later"]
-        if freePackLater.waitForExistence(timeout: 5) {
-            attachScreenshot(named: "onboarding-02-freePack")
-            freePackLater.tap()
-        }
+        // PACKS: the showcase grid always shows; Continue advances without opening any demo.
+        let packsContinue = app.buttons["onboarding.packs.continue"]
+        XCTAssertTrue(packsContinue.waitForExistence(timeout: 10), "Onboarding PACKS step never appeared")
+        attachScreenshot(named: "onboarding-02-packs")
+        packsContinue.tap()
 
-        // LOOK: same conditional-existence pattern. In practice it always follows FREE PACK once the
-        // container resolves past it, but this stays defensive rather than assuming that ordering.
         let lookContinue = app.buttons["onboarding.look.continue"]
-        if lookContinue.waitForExistence(timeout: 5) {
-            attachScreenshot(named: "onboarding-03-look")
-            lookContinue.tap()
-        }
+        XCTAssertTrue(lookContinue.waitForExistence(timeout: 10), "Onboarding LOOK step never appeared")
+        attachScreenshot(named: "onboarding-03-look")
+        lookContinue.tap()
 
-        // ENABLE: reached the same way this smoke always ended up here — unchanged assertion, "skip"
-        // still present (existing identifier preserved at every step).
         XCTAssertTrue(app.buttons["onboarding.enable.openSettings"].waitForExistence(timeout: 10),
                       "Onboarding ENABLE step never appeared")
         XCTAssertTrue(app.buttons["onboarding.skip"].exists, "Skip control missing on the ENABLE step")
         attachScreenshot(named: "onboarding-04-enable")
     }
 
-    // MARK: - Onboarding: claim a free pack advances straight to LOOK
+    // MARK: - Onboarding: a pack demo opens in place and Continue still advances
 
-    /// Selecting a pack card and claiming it on FREE PACK should advance the flow to LOOK, same as
-    /// tapping "Decide later" does. `XCTSkip`s gracefully (rather than failing) when FREE PACK never
-    /// appears this run — e.g. an earlier test already claimed the one-shot free pack on this
-    /// simulator's install, the RC switch is off, or the account is Pro/grandfathered — since none of
-    /// that entitlement state can be forced from UITest land.
-    func testOnboardingClaimFreePack_advancesToLook() throws {
-        let app = launchNumPad(skipOnboarding: false, debugRoutes: ["entitle?pro=0"])
+    /// Tapping a pack card swaps the grid for that pack's "in action" demo; "Back to packs"
+    /// returns to the grid; Continue advances to LOOK from the demo state too.
+    func testOnboardingPackDemo_opensAndContinuesToLook() throws {
+        let app = launchOnboarding()
         try tapOnboardingWowContinueOrSkip(app)
 
-        let financeCard = app.buttons["onboarding.freePack.card.finance"]
-        guard financeCard.waitForExistence(timeout: 5) else {
-            throw XCTSkip("FREE PACK step did not appear this run (claim offer inactive: already " +
-                          "claimed on this install, RC switch off, or Pro/grandfathered) — cannot " +
-                          "force claim-offer state from UITest land.")
-        }
-        attachScreenshot(named: "onboarding-claim-01-freePack")
+        let financeCard = app.buttons["onboarding.packs.card.finance"]
+        XCTAssertTrue(financeCard.waitForExistence(timeout: 10), "PACKS grid (finance card) never appeared")
+        attachScreenshot(named: "onboarding-demo-01-grid")
         financeCard.tap()
 
-        let claimButton = app.buttons["onboarding.freePack.claim"]
-        XCTAssertTrue(claimButton.waitForExistence(timeout: 5),
-                      "Claim button never appeared after selecting a pack card")
-        XCTAssertTrue(claimButton.isEnabled, "Claim button should enable once a pack card is selected")
-        claimButton.tap()
+        // Demo state: the back link only exists there.
+        let backToPacks = app.buttons["onboarding.packs.back"]
+        XCTAssertTrue(backToPacks.waitForExistence(timeout: 5),
+                      "Pack demo never appeared after tapping the finance card")
+        attachScreenshot(named: "onboarding-demo-02-finance")
+
+        // Round-trip back to the grid, into a second demo, then Continue from the demo state.
+        backToPacks.tap()
+        let cookingCard = app.buttons["onboarding.packs.card.cooking"]
+        XCTAssertTrue(cookingCard.waitForExistence(timeout: 5), "Grid never returned from the demo state")
+        cookingCard.tap()
+        XCTAssertTrue(app.buttons["onboarding.packs.back"].waitForExistence(timeout: 5),
+                      "Second pack demo never appeared")
+        app.buttons["onboarding.packs.continue"].tap()
 
         XCTAssertTrue(app.buttons["onboarding.look.continue"].waitForExistence(timeout: 10),
-                      "Onboarding LOOK step never appeared after claiming a pack")
-        attachScreenshot(named: "onboarding-claim-02-look")
+                      "Onboarding LOOK step never appeared after continuing from a pack demo")
+        attachScreenshot(named: "onboarding-demo-03-look")
     }
 
     // MARK: - Onboarding: deferring ENABLE reaches MISSIONS without faking enablement
@@ -108,18 +107,18 @@ final class SmokeTests: XCTestCase {
     /// needs real keyboard enablement plus all three missions, which UITest land can't drive
     /// deterministically yet.
     func testOnboardingDeferEnableReachesMissions() throws {
-        let app = launchNumPad(skipOnboarding: false, debugRoutes: ["entitle?pro=0"])
+        let app = launchOnboarding()
         try tapOnboardingWowContinueOrSkip(app)
 
-        let freePackLater = app.buttons["onboarding.freePack.later"]
-        if freePackLater.waitForExistence(timeout: 5) { freePackLater.tap() }
+        let packsContinue = app.buttons["onboarding.packs.continue"]
+        XCTAssertTrue(packsContinue.waitForExistence(timeout: 10), "Onboarding PACKS step never appeared")
+        packsContinue.tap()
         let lookContinue = app.buttons["onboarding.look.continue"]
-        if lookContinue.waitForExistence(timeout: 5) { lookContinue.tap() }
+        XCTAssertTrue(lookContinue.waitForExistence(timeout: 10), "Onboarding LOOK step never appeared")
+        lookContinue.tap()
 
         let enableLater = app.buttons["onboarding.enable.later"]
-        guard enableLater.waitForExistence(timeout: 10) else {
-            throw XCTSkip("ENABLE step did not appear this run (onboarding already consumed on this install).")
-        }
+        XCTAssertTrue(enableLater.waitForExistence(timeout: 10), "Onboarding ENABLE step never appeared")
         enableLater.tap()
 
         XCTAssertTrue(app.textFields["onboarding.tryIt.textField"].waitForExistence(timeout: 10),

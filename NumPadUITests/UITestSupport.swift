@@ -242,19 +242,11 @@ extension XCTestCase {
 
     /// Taps `onboarding.wow.continue` if it appears within `timeout`, otherwise throws `XCTSkip`.
     ///
-    /// Onboarding is a strict one-shot, fresh-install-only flow: `OnboardingFlow.shouldShow` is
-    /// gated on BOTH the `onboardingShown` UserDefaults flag (app-group-persisted, never reset by
-    /// this harness) AND live keyboard-enablement state. Two things any other test in this run can
-    /// do make WOW permanently unreachable on this simulator's installation, with no debug route to
-    /// undo either:
-    ///  - Any launch with the default `skipOnboarding: true` (used by every test in
-    ///    E2EMatrixTests/ScreenshotCaptureTests, and `testAppLaunches` above) calls
-    ///    `OnboardingFlow.markShown()` on that path — see `ViewController.finishLaunch()` — consuming
-    ///    the one-shot flag for good.
-    ///  - `ensureKeyboardEnabled()` really enables the keyboard via Settings.app; once that's true,
-    ///    `OnboardingFlow.shouldShow`'s `keyboardAlreadyEnabled` gate blocks onboarding forever too.
-    /// So onboarding tests must degrade to a skip — not a false failure — whenever this run's test
-    /// order or a shared (not freshly erased) simulator already tripped either gate.
+    /// Since the smokes wired themselves to the `-debugRoute "onboarding?fresh=1"` replay route
+    /// (which resets the one-shot `onboardingShown` flag and presents the wizard regardless of the
+    /// existing-user/keyboard-enabled gates), WOW appears deterministically and the skip path
+    /// should never fire. It's kept as a belt-and-suspenders guard: if the route ever regresses,
+    /// a skip with this message is a far clearer signal than a generic wait timeout.
     @discardableResult
     func tapOnboardingWowContinueOrSkip(_ app: XCUIApplication, timeout: TimeInterval = 20) throws -> XCUIElement {
         let wowContinue = app.buttons["onboarding.wow.continue"]
