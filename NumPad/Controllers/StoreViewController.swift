@@ -367,7 +367,7 @@ extension StoreViewController {
         case .restore: return 1
         case .controls: return controlToggles.count + 1 // behavior toggles + iCloud Sync (Pro)
         case .featureFlags: return FeatureFlags.all.count
-        case .debug: return 3
+        case .debug: return 4
         }
     }
 
@@ -487,6 +487,16 @@ extension StoreViewController {
             return cell
         case .debug:
             #if DEBUG
+            if indexPath.row == 3 {
+                // Tappable (not a switch): replays the onboarding wizard via the debug deep-link
+                // route, resetting the one-shot flags a genuinely fresh install wouldn't have.
+                let reuseIdentifier = "DebugActionCell"
+                let cell = tableView.dequeueReusableCell(withIdentifier: reuseIdentifier) ?? Cell(style: .default, reuseIdentifier: reuseIdentifier)
+                cell.imageView?.image = UIImage(systemName: "arrow.counterclockwise")
+                cell.textLabel?.text = "Replay Onboarding (fresh)"
+                cell.accessoryType = .disclosureIndicator
+                return cell
+            }
             let reuseIdentifier = String(describing: SwitchCell.self)
             let cell = tableView.dequeueReusableCell(withIdentifier: reuseIdentifier) as? SwitchCell ?? SwitchCell(style: .default, reuseIdentifier: reuseIdentifier)
             cell.selectionStyle = .none
@@ -557,8 +567,16 @@ extension StoreViewController {
                 // Tapping the locked iCloud Sync row offers Pro (which unlocks it).
                 buy(StoreManager.shared.proProduct)
             }
-        case .featureFlags, .debug:
+        case .featureFlags:
             break
+        case .debug:
+            #if DEBUG
+            if indexPath.row == 3, let url = URL(string: "numpad://debug/onboarding?fresh=1") {
+                // Route through the same deep-link plumbing simctl/devicectl use, so the replay
+                // behaves identically no matter which surface triggered it.
+                UIApplication.shared.open(url)
+            }
+            #endif
         }
     }
 

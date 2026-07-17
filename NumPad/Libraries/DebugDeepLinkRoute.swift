@@ -26,6 +26,13 @@ enum DebugDeepLinkRoute: Equatable {
     case typingSurface
     /// `numpad://debug/guide` — pushes `FeaturesGuideViewController`.
     case featuresGuide
+    /// `numpad://debug/onboarding` (optionally `?fresh=1`) — presents the first-run onboarding
+    /// wizard immediately, bypassing the existing-user/already-shown/keyboard-enabled gates.
+    /// `fresh=1` also clears the one-shot state a genuinely fresh install wouldn't have
+    /// (`onboardingShown` + the free-pack claim) so FREE PACK reappears. Exists because deleting
+    /// the app is NOT a reliable reset: iOS can keep the app-group container across a reinstall,
+    /// which makes the install read as an existing user.
+    case onboardingReplay(fresh: Bool)
 
     /// Parses a `numpad://debug/...` URL into a route. Returns `nil` for any URL whose host isn't
     /// `"debug"`, whose path isn't recognized, or whose required query item is missing/invalid — so
@@ -57,6 +64,8 @@ enum DebugDeepLinkRoute: Equatable {
             return .typingSurface
         case "/guide":
             return .featuresGuide
+        case "/onboarding":
+            return .onboardingReplay(fresh: queryValue("fresh") == "1")
         default:
             return nil
         }

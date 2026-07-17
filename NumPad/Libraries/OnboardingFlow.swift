@@ -44,4 +44,12 @@ enum OnboardingFlow {
     static func markShown() {
         stored = true
     }
+
+    #if DEBUG
+    /// DEBUG-only: un-consume the one-shot flag so the wizard can replay via the
+    /// `numpad://debug/onboarding?fresh=1` route. Never ships in release builds.
+    static func resetForDebugReplay() {
+        stored = false
+    }
+    #endif
 }

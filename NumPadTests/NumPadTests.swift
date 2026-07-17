@@ -1450,3 +1450,26 @@ final class HighContrastPackRowPrefTests: XCTestCase {
         XCTAssertFalse(UserPrefs.highContrastPackRow)
     }
 }
+
+// MARK: - Debug deep-link routes
+
+#if DEBUG
+/// The `numpad://debug/onboarding` replay route (owner request 2026-07-17: replay the wizard
+/// anytime — deleting the app is NOT a reliable reset because iOS may keep the app-group
+/// container, which is exactly how a "fresh" reinstall got read as an existing user).
+final class DebugRouteTests: XCTestCase {
+    func testOnboardingReplayRouteParses() {
+        XCTAssertEqual(DebugDeepLinkRoute.parse(URL(string: "numpad://debug/onboarding")!),
+                       .onboardingReplay(fresh: false))
+        XCTAssertEqual(DebugDeepLinkRoute.parse(URL(string: "numpad://debug/onboarding?fresh=1")!),
+                       .onboardingReplay(fresh: true))
+        XCTAssertEqual(DebugDeepLinkRoute.parse(URL(string: "numpad://debug/onboarding?fresh=0")!),
+                       .onboardingReplay(fresh: false))
+    }
+
+    func testOnboardingReplayLaunchArgumentFormParses() {
+        XCTAssertEqual(DebugDeepLinkRoute.parseAll(fromLaunchArguments: ["-debugRoute", "onboarding?fresh=1"]),
+                       [.onboardingReplay(fresh: true)])
+    }
+}
+#endif

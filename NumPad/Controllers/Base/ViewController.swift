@@ -349,6 +349,18 @@ class ViewController: UIViewController {
             present(DebugTypingViewController(), animated: true)
         case .featuresGuide:
             show(FeaturesGuideViewController(), sender: self)
+        case .onboardingReplay(let fresh):
+            if fresh {
+                OnboardingFlow.resetForDebugReplay()
+                Monetization.debugClearFreePackClaim()
+            }
+            // The replay must win over whatever first-run modal (upsell, instructions push's
+            // presented store, …) is already up when the route fires post-finishLaunch.
+            if presentedViewController != nil {
+                dismiss(animated: false) { [weak self] in self?.presentOnboarding() }
+            } else {
+                presentOnboarding()
+            }
         }
     }
 

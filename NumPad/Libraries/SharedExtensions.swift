@@ -537,6 +537,16 @@ struct Monetization {
     static func canOfferFreePackClaim(for pack: KeyboardType) -> Bool {
         isFreePackClaimOfferActive && claimablePacks.contains(pack)
     }
+
+    #if DEBUG
+    /// DEBUG-only: clear the one-shot free-pack claim so the onboarding wizard's FREE PACK step
+    /// can replay (`numpad://debug/onboarding?fresh=1`). Re-locks the claimed pack — acceptable
+    /// only because this never ships in release builds.
+    static func debugClearFreePackClaim() {
+        storedFreePackChoice = ""
+        SettingsSync.post()
+    }
+    #endif
 }
 
 // MARK: - User Preferences (Haptics / Sound)
