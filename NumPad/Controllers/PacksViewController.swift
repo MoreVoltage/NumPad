@@ -71,10 +71,39 @@ class PacksViewController: TableViewController {
     deinit {
         SettingsSync.remove(self)
     }
+
+    /// The one-time free-pack claim, confirmed inline (policy: permanent, can't be changed later).
+    /// Claiming also selects the pack — the user tapped it because they want it on the keyboard.
+    private func presentClaimAlert(for pack: KeyboardType) {
+        let alert = UIAlertController(
+            title: String(format: NSLocalizedString("Claim %@ as your free pack?", comment: "Free-pack claim alert title; placeholder is the pack name"), pack.name),
+            message: NSLocalizedString("One pack is on us — yours to keep, forever. This choice can't be changed later.", comment: "Free-pack claim alert message stating the one-time permanent policy"),
+            preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: NSLocalizedString("Claim Free", comment: "Free-pack claim alert confirm button"), style: .default) { [weak self] _ in
+            guard Monetization.claimFreePack(pack) else { return }
+            Analytics.logEvent(name: "free_pack_claimed", attributes: ["pack": pack.rawValue, "source": "packs"])
+            KeyboardType.selected = pack
+            SettingsSync.post()
+            Analytics.logEvent(name: "keyboard_type", attributes: [Analytics.ParameterValue: pack.rawValue])
+            self?.tableView.reloadData()
+        })
+        alert.addAction(UIAlertAction(title: NSLocalizedString("View in Store", comment: "Free-pack claim alert button to open the Store instead"), style: .default) { [weak self] _ in
+            let store = StoreViewController()
+            store.source = "packs"
+            self?.show(store, sender: self)
+        })
+        alert.addAction(UIAlertAction(title: NSLocalizedString("Cancel", comment: "Generic alert cancel button"), style: .cancel))
+        present(alert, animated: true)
+    }
 }
 
 extension PacksViewController {
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { options.count }
+
+    override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        guard Monetization.isFreePackClaimOfferActive else { return nil }
+        return NSLocalizedString("🎁 One pack is on us — tap any locked pack and claim it free.", comment: "Packs screen header offering the one-time free pack claim")
+    }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let reuseIdentifier = String(describing: Cell.self)
@@ -97,7 +126,13 @@ extension PacksViewController {
         tableView.deselectRow(at: indexPath, animated: true)
         let option = options[indexPath.row]
         if option.isLocked {
-            // If locked, nudge to the Store
+            // A locked-but-claimable pack first offers the one-time free claim; otherwise (offer
+            // consumed, RC switch off, or pack not claimable) nudge to the Store as before.
+            if Monetization.isFreePackClaimOfferActive, let type = option.keyboardType,
+               Monetization.claimablePacks.contains(type) {
+                presentClaimAlert(for: type)
+                return
+            }
             let store = StoreViewController()
             store.source = "packs"
             self.show(store, sender: self)

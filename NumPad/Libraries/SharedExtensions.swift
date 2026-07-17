@@ -508,6 +508,16 @@ struct Monetization {
         SettingsSync.post()
         return true
     }
+
+    /// Runtime composition of `shouldOfferFreePackClaim` for the app's claim surfaces (onboarding
+    /// step 2, Packs, Store). Also requires the paywall to be on at all — with it off everything
+    /// is already unlocked, so a claim would be meaningless noise (mirrors `isLocked(pack:)`,
+    /// whose pure gate is equally paywall-agnostic).
+    static var isFreePackClaimOfferActive: Bool {
+        paywallEnabled && shouldOfferFreePackClaim(remoteEnabled: RemoteConfigManager.shared.freePackEnabled,
+                                                   alreadyClaimed: claimedFreePack != nil,
+                                                   proEntitled: isProEntitled)
+    }
 }
 
 // MARK: - User Preferences (Haptics / Sound)
