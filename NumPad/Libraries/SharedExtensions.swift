@@ -461,13 +461,15 @@ struct Monetization {
         return categories
     }
 
-    // MARK: Free pack claim (Onboarding 2.0)
+    // MARK: Free pack claim (SHELVED promo lever — rev 3, 2026-07-17)
     //
-    // Every user may claim exactly ONE à-la-carte pack as permanently free (onboarding step 2 is
-    // the primary claim surface; Packs/Store carry it for skippers). The claim is expressed as
-    // membership in the effective owned-product-ID set, so the existing `isPackLocked` gate — and
-    // every surface routed through it (lock chips, tap handler, conversion overlay) — honors it
-    // with no keyboard-side changes.
+    // Originally Onboarding 2.0's step 2. The claim is OUT of onboarding (Math is the universal
+    // free pack; step 2 is now the packs showcase) and the `free_pack_enabled` RC switch defaults
+    // OFF, so the Packs/Store claim surfaces are dormant. Everything below is kept, tested, as a
+    // future promo lever: flipping the RC switch on re-arms the Packs/Store offer with no code
+    // change. The claim is expressed as membership in the effective owned-product-ID set, so the
+    // existing `isPackLocked` gate — and every surface routed through it (lock chips, tap handler,
+    // conversion overlay) — honors it with no keyboard-side changes.
 
     /// The packs a user may claim as their one free pack: exactly the à-la-carte catalog
     /// (aliased, not re-derived, so this and the Store's rows can never disagree).
@@ -1560,12 +1562,13 @@ struct RemoteConfigManager {
             // see OnboardingFlow.shouldShow). Defaults true; flipping it off in the Firebase console
             // reverts every fresh install straight to the legacy Instructions push.
             "onboarding_enabled": true as NSObject,
-            // Production kill switch for OFFERING the free-pack claim (onboarding step 2 + the
-            // Packs/Store claim surfaces — see Monetization.shouldOfferFreePackClaim). Gates
-            // offering only: an already-made claim keeps unlocking its pack even if this is
-            // flipped off (granted value is never yanked), which is also why the keyboard
-            // extension needs no mirrored twin.
-            "free_pack_enabled": true as NSObject
+            // SHELVED promo lever (rev 3, 2026-07-17): the free-pack claim is out of onboarding
+            // (Math is the universal free pack; step 2 is now the packs showcase) and defaults OFF
+            // everywhere. The entitlement core + Packs/Store claim surfaces remain in code, dormant
+            // behind this switch, as a future promo lever. Gates OFFERING only: an already-made
+            // claim keeps unlocking its pack even if this stays off (granted value is never
+            // yanked), which is also why the keyboard extension needs no mirrored twin.
+            "free_pack_enabled": false as NSObject
         ]
         rc.setDefaults(defaults)
     }
@@ -1680,8 +1683,8 @@ struct RemoteConfigManager {
     // Not consumed in the extension (onboarding is app-side only), but stubbed for symmetry.
     var onboardingEnabled: Bool { true }
     // Not consumed in the extension (claim surfaces are app-side only; an existing claim is read
-    // straight from the app group), but stubbed for symmetry.
-    var freePackEnabled: Bool { true }
+    // straight from the app group), but stubbed for symmetry. Mirrors the shelved-off default.
+    var freePackEnabled: Bool { false }
 }
 #endif
 
