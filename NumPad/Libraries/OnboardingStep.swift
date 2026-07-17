@@ -70,3 +70,42 @@ enum OnboardingEnableStep {
         }
     }
 }
+
+/// Pure decision logic for the onboarding Pro timed-sale experiment (the PACKS step's purchase
+/// page): a discounted Pro SKU offered for a fixed window starting the FIRST time the user sees
+/// the offer. The countdown is real — the window is stamped once (`firstSeen`, persisted by the
+/// caller) and never resets, so the urgency is honest and App-Store-review-safe. All state is
+/// passed in, keeping this unit-testable and UIKit-free like its siblings above.
+enum OnboardingProSale {
+    struct State: Equatable {
+        let active: Bool
+        let remainingSeconds: Int
+
+        static let inactive = State(active: false, remainingSeconds: 0)
+    }
+
+    /// - Parameters:
+    ///   - enabled: the `onboarding_pro_sale_enabled` RC switch.
+    ///   - productAvailable: whether StoreKit actually loaded the sale SKU — the offer NEVER
+    ///     shows a price it can't sell at (SKU missing from App Store Connect, offline, …).
+    ///   - firstSeen: when the user first saw the offer, or `nil` before the first sight (the
+    ///     caller stamps it at first render; a nil here means the full window remains).
+    ///   - windowMinutes: sale length from `firstSeen`; non-positive disables the sale outright.
+    static func state(enabled: Bool, productAvailable: Bool, firstSeen: Date?,
+                      windowMinutes: Int, now: Date) -> State {
+        guard enabled, productAvailable, windowMinutes > 0 else { return .inactive }
+        guard let firstSeen = firstSeen else {
+            return State(active: true, remainingSeconds: windowMinutes * 60)
+        }
+        let remaining = Int((Double(windowMinutes) * 60 - now.timeIntervalSince(firstSeen)).rounded(.down))
+        guard remaining > 0 else { return .inactive }
+        return State(active: true, remainingSeconds: remaining)
+    }
+
+    /// "59:12" under an hour, "1:02:33" above — a live countdown label's text.
+    static func countdownText(remainingSeconds: Int) -> String {
+        let seconds = max(0, remainingSeconds)
+        let (h, m, s) = (seconds / 3600, (seconds % 3600) / 60, seconds % 60)
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
+    }
+}

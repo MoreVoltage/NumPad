@@ -182,6 +182,7 @@ enum Constants: String {
     // Keyboard extension involvement, so the RC kill switch (`onboarding_enabled`) is read directly
     // from RemoteConfigManager with no mirrored twin.
     case onboardingShown
+    case onboardingProSaleFirstSeen
     // Free pack claim (Onboarding 2.0): the raw KeyboardType the user claimed as their one free
     // à-la-carte pack ("" = unclaimed). App group so the keyboard's gating reads the same value;
     // validated on every read (see Monetization.validatedFreePackClaim).
@@ -277,6 +278,11 @@ enum ProductCatalog {
     static let pro = "numpad.pro.lifetime"
     /// 50%-off Pro for grandfathered users in their 72h early-bird window. Grants identical Pro.
     static let proEarlyBird = "numpad.pro.lifetime.earlybird"
+    /// Discounted Pro for the onboarding timed-sale experiment (rev 3 follow-up, e.g. $9.99 for
+    /// the first hour). Grants identical Pro. The SKU must be created in App Store Connect before
+    /// the `onboarding_pro_sale_enabled` RC switch is turned on — until then StoreKit simply
+    /// returns no product for it and every sale surface falls back to regular Pro pricing.
+    static let proSale = "numpad.pro.lifetime.sale"
 
     /// The à la carte product ID for a pack, or `nil` for base packs (free) and Pro-only packs.
     static func packProductID(for pack: KeyboardType) -> String? {
@@ -317,7 +323,7 @@ enum ProductCatalog {
 
     /// Every product the app sells, for StoreKit loading.
     static var allProductIDs: [String] {
-        [pro, proEarlyBird] + allPackProductIDs
+        [pro, proEarlyBird, proSale] + allPackProductIDs
     }
 }
 
@@ -1568,7 +1574,13 @@ struct RemoteConfigManager {
             // behind this switch, as a future promo lever. Gates OFFERING only: an already-made
             // claim keeps unlocking its pack even if this stays off (granted value is never
             // yanked), which is also why the keyboard extension needs no mirrored twin.
-            "free_pack_enabled": false as NSObject
+            "free_pack_enabled": false as NSObject,
+            // Onboarding Pro timed-sale experiment (PACKS step's Pro purchase page). OFF until the
+            // numpad.pro.lifetime.sale SKU exists in App Store Connect — the client falls back to
+            // regular Pro pricing whenever the switch is off OR the product fails to load, so
+            // flipping this early is safe but pointless.
+            "onboarding_pro_sale_enabled": false as NSObject,
+            "onboarding_pro_sale_minutes": 60 as NSNumber
         ]
         rc.setDefaults(defaults)
     }
@@ -1652,6 +1664,13 @@ struct RemoteConfigManager {
     /// live in the app; an existing claim is honored regardless, see
     /// `Monetization.shouldOfferFreePackClaim`).
     var freePackEnabled: Bool { rc["free_pack_enabled"].boolValue }
+    /// Onboarding Pro timed-sale experiment — app-side only (the PACKS step's purchase page).
+    var onboardingProSaleEnabled: Bool { rc["onboarding_pro_sale_enabled"].boolValue }
+    /// Sale window length in minutes, from the user's first sight of the offer. Falls back to 60.
+    var onboardingProSaleMinutes: Int {
+        let v = Int(truncating: rc["onboarding_pro_sale_minutes"].numberValue)
+        return v > 0 ? v : 60
+    }
 }
 #else
 // Fallback stub for targets without Remote Config (e.g., the Keyboard extension)
@@ -1685,6 +1704,10 @@ struct RemoteConfigManager {
     // Not consumed in the extension (claim surfaces are app-side only; an existing claim is read
     // straight from the app group), but stubbed for symmetry. Mirrors the shelved-off default.
     var freePackEnabled: Bool { false }
+    // Not consumed in the extension (the onboarding Pro sale is app-side only), stubbed for
+    // symmetry. Mirror the off-by-default posture.
+    var onboardingProSaleEnabled: Bool { false }
+    var onboardingProSaleMinutes: Int { 60 }
 }
 #endif
 

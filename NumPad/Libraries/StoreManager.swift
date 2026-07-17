@@ -31,6 +31,9 @@ final class StoreManager {
     /// Convenience accessors for the two known products.
     var proProduct: Product? { products[ProductID.proLifetime] }
     var earlyBirdProduct: Product? { products[ProductID.proEarlyBird] }
+    /// The onboarding timed-sale Pro SKU — `nil` until the product exists in App Store Connect,
+    /// which is exactly the fallback the sale surfaces rely on.
+    var proSaleProduct: Product? { products[ProductCatalog.proSale] }
     var financeProduct: Product? { products[ProductID.financePack] }
     /// The à la carte product for a pack, if loaded.
     func product(for pack: KeyboardType) -> Product? {
@@ -329,7 +332,7 @@ final class StoreManager {
     }
 
     private func applyEntitlement(for productID: String, revoked: Bool) {
-        if productID == ProductID.proLifetime || productID == ProductID.proEarlyBird {
+        if productID == ProductID.proLifetime || productID == ProductID.proEarlyBird || productID == ProductCatalog.proSale {
             Monetization.isProPurchased = !revoked
             if !revoked { EarlyBird.cancelReminders() } // they bought Pro — stop nudging
         } else if Set(ProductCatalog.allPackProductIDs).contains(productID) {

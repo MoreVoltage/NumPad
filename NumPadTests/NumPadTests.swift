@@ -1358,6 +1358,40 @@ final class OnboardingPackShowcaseTests: XCTestCase {
         }
     }
 
+    // MARK: Pro timed-sale window (pure)
+
+    func testSaleInactiveWhenDisabledOrProductMissingOrWindowNonPositive() {
+        let now = Date()
+        XCTAssertEqual(OnboardingProSale.state(enabled: false, productAvailable: true, firstSeen: nil, windowMinutes: 60, now: now), .inactive)
+        XCTAssertEqual(OnboardingProSale.state(enabled: true, productAvailable: false, firstSeen: nil, windowMinutes: 60, now: now), .inactive)
+        XCTAssertEqual(OnboardingProSale.state(enabled: true, productAvailable: true, firstSeen: nil, windowMinutes: 0, now: now), .inactive)
+    }
+
+    func testSaleFullWindowBeforeFirstSeenIsStamped() {
+        let state = OnboardingProSale.state(enabled: true, productAvailable: true, firstSeen: nil, windowMinutes: 60, now: Date())
+        XCTAssertTrue(state.active)
+        XCTAssertEqual(state.remainingSeconds, 3600)
+    }
+
+    func testSaleCountsDownFromFirstSeenAndExpiresExactlyAtTheWindow() {
+        let firstSeen = Date(timeIntervalSince1970: 1_000_000)
+        let midway = firstSeen.addingTimeInterval(30 * 60)
+        XCTAssertEqual(OnboardingProSale.state(enabled: true, productAvailable: true, firstSeen: firstSeen, windowMinutes: 60, now: midway),
+                       OnboardingProSale.State(active: true, remainingSeconds: 1800))
+        let atEnd = firstSeen.addingTimeInterval(60 * 60)
+        XCTAssertEqual(OnboardingProSale.state(enabled: true, productAvailable: true, firstSeen: firstSeen, windowMinutes: 60, now: atEnd), .inactive)
+        // The window NEVER resets — a much-later revisit stays expired.
+        let dayLater = firstSeen.addingTimeInterval(86_400)
+        XCTAssertEqual(OnboardingProSale.state(enabled: true, productAvailable: true, firstSeen: firstSeen, windowMinutes: 60, now: dayLater), .inactive)
+    }
+
+    func testSaleCountdownTextFormats() {
+        XCTAssertEqual(OnboardingProSale.countdownText(remainingSeconds: 3552), "59:12")
+        XCTAssertEqual(OnboardingProSale.countdownText(remainingSeconds: 3753), "1:02:33")
+        XCTAssertEqual(OnboardingProSale.countdownText(remainingSeconds: 5), "0:05")
+        XCTAssertEqual(OnboardingProSale.countdownText(remainingSeconds: -3), "0:00")
+    }
+
     func testDateTimeScenesUseLiveTokenValues() {
         // The Date & Time demo's promise is "always current" — its form-signing scene must embed
         // the same value the real "date" key would insert right now (calendar-day granularity, so

@@ -69,37 +69,68 @@ final class SmokeTests: XCTestCase {
         attachScreenshot(named: "onboarding-04-enable")
     }
 
-    // MARK: - Onboarding: a pack demo opens in place and Continue still advances
+    // MARK: - Onboarding: the packs accordion expands in place and Continue still advances
 
-    /// Tapping a pack card swaps the grid for that pack's "in action" demo; "Back to packs"
-    /// returns to the grid; Continue advances to LOOK from the demo state too.
-    func testOnboardingPackDemo_opensAndContinuesToLook() throws {
+    /// Tapping a pack row expands its demo (keyboard mock + scenes) inside the list; tapping a
+    /// second row swaps the expansion (accordion: at most one open); Continue always advances.
+    func testOnboardingPackAccordion_expandsAndContinuesToLook() throws {
         let app = launchOnboarding()
         try tapOnboardingWowContinueOrSkip(app)
 
-        let financeCard = app.buttons["onboarding.packs.card.finance"]
-        XCTAssertTrue(financeCard.waitForExistence(timeout: 10), "PACKS grid (finance card) never appeared")
-        attachScreenshot(named: "onboarding-demo-01-grid")
-        financeCard.tap()
+        let financeRow = app.buttons["onboarding.packs.row.finance"]
+        XCTAssertTrue(financeRow.waitForExistence(timeout: 10), "PACKS accordion (finance row) never appeared")
+        attachScreenshot(named: "onboarding-accordion-01-list")
+        financeRow.tap()
 
-        // Demo state: the back link only exists there.
-        let backToPacks = app.buttons["onboarding.packs.back"]
-        XCTAssertTrue(backToPacks.waitForExistence(timeout: 5),
-                      "Pack demo never appeared after tapping the finance card")
-        attachScreenshot(named: "onboarding-demo-02-finance")
+        let financeBody = app.otherElements["onboarding.packs.body.finance"]
+        XCTAssertTrue(financeBody.waitForExistence(timeout: 5),
+                      "Finance demo body never expanded after tapping its row")
+        attachScreenshot(named: "onboarding-accordion-02-finance")
 
-        // Round-trip back to the grid, into a second demo, then Continue from the demo state.
-        backToPacks.tap()
-        let cookingCard = app.buttons["onboarding.packs.card.cooking"]
-        XCTAssertTrue(cookingCard.waitForExistence(timeout: 5), "Grid never returned from the demo state")
-        cookingCard.tap()
-        XCTAssertTrue(app.buttons["onboarding.packs.back"].waitForExistence(timeout: 5),
-                      "Second pack demo never appeared")
+        // Accordion invariant: expanding cooking collapses finance.
+        app.buttons["onboarding.packs.row.cooking"].tap()
+        XCTAssertTrue(app.otherElements["onboarding.packs.body.cooking"].waitForExistence(timeout: 5),
+                      "Cooking demo body never expanded")
+        XCTAssertFalse(financeBody.exists, "Finance body should collapse when another row expands")
+        attachScreenshot(named: "onboarding-accordion-03-cooking")
+
         app.buttons["onboarding.packs.continue"].tap()
-
         XCTAssertTrue(app.buttons["onboarding.look.continue"].waitForExistence(timeout: 10),
-                      "Onboarding LOOK step never appeared after continuing from a pack demo")
-        attachScreenshot(named: "onboarding-demo-03-look")
+                      "Onboarding LOOK step never appeared after continuing from the accordion")
+    }
+
+    // MARK: - Onboarding: the Pro pages open, show pricing, and return
+
+    /// The ⭐ Pro row opens the description page; "See pricing" opens the purchase page (regular
+    /// pricing — the sale RC switch defaults off); both back links return the whole way; Continue
+    /// still advances. The buy button is asserted present but NEVER tapped (real StoreKit).
+    func testOnboardingProPages_descriptionPricingAndBack() throws {
+        let app = launchOnboarding()
+        try tapOnboardingWowContinueOrSkip(app)
+
+        let proRow = app.buttons["onboarding.packs.pro"]
+        XCTAssertTrue(proRow.waitForExistence(timeout: 10), "Pro row never appeared on the packs list")
+        proRow.tap()
+
+        let pricingButton = app.buttons["onboarding.packs.pro.pricing"]
+        XCTAssertTrue(pricingButton.waitForExistence(timeout: 5), "Pro description page never appeared")
+        attachScreenshot(named: "onboarding-pro-01-description")
+        pricingButton.tap()
+
+        XCTAssertTrue(app.buttons["onboarding.packs.pro.buy"].waitForExistence(timeout: 5),
+                      "Pro purchase page (buy button) never appeared")
+        attachScreenshot(named: "onboarding-pro-02-pricing")
+
+        app.buttons["onboarding.packs.pro.back"].tap()
+        XCTAssertTrue(app.buttons["onboarding.packs.pro.pricing"].waitForExistence(timeout: 5),
+                      "Back from pricing never returned to the description page")
+        app.buttons["onboarding.packs.back"].tap()
+
+        let packsContinue = app.buttons["onboarding.packs.continue"]
+        XCTAssertTrue(packsContinue.waitForExistence(timeout: 5), "Back never returned to the packs list")
+        packsContinue.tap()
+        XCTAssertTrue(app.buttons["onboarding.look.continue"].waitForExistence(timeout: 10),
+                      "Onboarding LOOK step never appeared after the Pro round-trip")
     }
 
     // MARK: - Onboarding: deferring ENABLE reaches MISSIONS without faking enablement

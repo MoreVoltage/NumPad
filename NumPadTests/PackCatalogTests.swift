@@ -9,8 +9,11 @@ final class PackCatalogTests: XCTestCase {
         XCTAssertEqual(Set(ProductCatalog.allPackProductIDs),
             ["numpad.pack.finance", "numpad.pack.symbols", "numpad.pack.programmer", "numpad.pack.datetime", "numpad.pack.units", "numpad.pack.cooking"])
     }
-    func test_catalog_totalsEightProducts() {
-        XCTAssertEqual(ProductCatalog.allProductIDs.count, 8) // 6 packs + pro + earlybird
+    func test_catalog_totalsNineProducts() {
+        // 6 packs + pro + earlybird + the onboarding timed-sale Pro SKU (grants identical Pro;
+        // dormant until it exists in App Store Connect AND onboarding_pro_sale_enabled flips on).
+        XCTAssertEqual(ProductCatalog.allProductIDs.count, 9)
+        XCTAssertTrue(ProductCatalog.allProductIDs.contains(ProductCatalog.proSale))
     }
     func test_droppedPacks_haveNoProductID() {
         // `.units` and `.cooking` were revived/added as real à la carte packs (see UnitsPackTests,
