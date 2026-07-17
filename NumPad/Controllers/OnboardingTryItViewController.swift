@@ -41,10 +41,12 @@ enum OnboardingMissionEngine {
     static let missionCount = 3
 
     /// Mission ① is always the math mission. Mission ② is the tax/tip overlay, swapped to the
-    /// unit-conversion overlay only for Units/Cooking claimants (the pack they own actually has a
-    /// conversion story; tax/tip doesn't relate to what they claimed). Mission ③ is the clipboard
-    /// history overlay, swapped to snippets when Full Access can't be assumed — clipboard history
-    /// requires Full Access and a mission that can never be completed isn't a mission.
+    /// unit-conversion overlay only when the user is actually entitled to a conversion pack
+    /// (Units or Cooking owned/Pro/paywall off — the "=" overlay works for them, so the mission
+    /// is completable; rev 3 replaced the old claimed-pack trigger, since claims are gone from
+    /// onboarding). Mission ③ is the clipboard history overlay, swapped to snippets when Full
+    /// Access can't be assumed — clipboard history requires Full Access and a mission that can
+    /// never be completed isn't a mission.
     ///
     /// `fullAccessLikely` is a real parameter (and honored here) for testability, but
     /// `OnboardingTryItViewController` always calls this with `false`. Full Access is an
@@ -53,7 +55,7 @@ enum OnboardingMissionEngine {
     /// `Keyboard/KeyboardViewController.swift` and its views), so the container can't assert
     /// `true` without risking a promise it can't keep. Defaulting to the snippets variant means
     /// mission ③ is always reachable regardless of the Full Access toggle.
-    static func missions(claimedPack: KeyboardType?, fullAccessLikely: Bool) -> [OnboardingMission] {
+    static func missions(conversionPackEntitled: Bool, fullAccessLikely: Bool) -> [OnboardingMission] {
         let mission1 = OnboardingMission(
             id: "math",
             title: NSLocalizedString("Type 25×4= — watch the answer appear", comment: "Onboarding MISSIONS step: mission 1 instruction"),
@@ -62,10 +64,10 @@ enum OnboardingMissionEngine {
         )
 
         let mission2: OnboardingMission
-        if claimedPack == .units || claimedPack == .cooking {
+        if conversionPackEntitled {
             mission2 = OnboardingMission(
                 id: "convert",
-                title: NSLocalizedString("Long-press = — convert units", comment: "Onboarding MISSIONS step: mission 2 instruction for Units/Cooking claimants"),
+                title: NSLocalizedString("Long-press = — convert units", comment: "Onboarding MISSIONS step: mission 2 instruction when the user is entitled to a conversion pack"),
                 highlightToken: "=",
                 check: multiCharacterInsertionDetected
             )
@@ -151,7 +153,10 @@ final class OnboardingTryItViewController: UIViewController {
 
     init() {
         // See `OnboardingMissionEngine.missions` for why `fullAccessLikely` is always `false`.
-        self.missions = OnboardingMissionEngine.missions(claimedPack: Monetization.claimedFreePack, fullAccessLikely: false)
+        // Conversion-pack entitlement (Units/Cooking unlocked — via purchase, Pro, grandfathering,
+        // or the paywall being off) is what makes the "=" conversion overlay actually reachable.
+        let conversionEntitled = !Monetization.isLocked(pack: .units) || !Monetization.isLocked(pack: .cooking)
+        self.missions = OnboardingMissionEngine.missions(conversionPackEntitled: conversionEntitled, fullAccessLikely: false)
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -271,7 +276,6 @@ final class OnboardingTryItViewController: UIViewController {
     }
 
     private func buildFinishLayout() {
-        let claimedPack = Monetization.claimedFreePack
         let secondsElapsed = max(0, Int(Date().timeIntervalSince(startTime).rounded()))
 
         let headlineLabel = UILabel()
@@ -299,19 +303,7 @@ final class OnboardingTryItViewController: UIViewController {
         ctaButton.accessibilityIdentifier = "onboarding.tryIt.done"
         ctaButton.addTarget(self, action: #selector(startTypingTapped), for: .touchUpInside)
 
-        var arrangedSubviews: [UIView] = [headlineLabel, finishView, statsLabel, ctaButton]
-
-        if let claimedPack = claimedPack {
-            let personalizedLabel = UILabel()
-            personalizedLabel.text = String(format: NSLocalizedString("You claimed %@ — see what Pro adds", comment: "Onboarding FINISH step quiet personalized line shown when the user claimed a free pack; placeholder is the pack's localized name"), claimedPack.name)
-            personalizedLabel.font = .preferredFont(forTextStyle: .footnote)
-            personalizedLabel.textColor = .tertiaryLabel
-            personalizedLabel.textAlignment = .center
-            personalizedLabel.numberOfLines = 0
-            arrangedSubviews.append(personalizedLabel)
-        }
-
-        let stack = UIStackView(arrangedSubviews: arrangedSubviews)
+        let stack = UIStackView(arrangedSubviews: [headlineLabel, finishView, statsLabel, ctaButton])
         stack.axis = .vertical
         stack.spacing = 20
         stack.setCustomSpacing(28, after: headlineLabel)
@@ -331,7 +323,7 @@ final class OnboardingTryItViewController: UIViewController {
             ctaButton.heightAnchor.constraint(equalToConstant: 52)
         ])
 
-        finishView.play(claimedPack: claimedPack) {}
+        finishView.play {}
     }
 
     // MARK: Actions
@@ -491,14 +483,17 @@ private final class MissionRowView: UIView {
 // MARK: - FINISH: three-stage numpad build-up
 
 /// The FINISH step's three-stage numpad build-up (owner spec,
-/// docs/plans/2026-07-16-onboarding-spectacle-plan.md §3 step 6):
+/// docs/plans/2026-07-16-onboarding-spectacle-plan.md §3 step 6, rev 3):
 ///  1. **Start** — the mini numpad: a 3×3 digit grid + "0" below.
 ///  2. **Grow** — the remaining non-pack keys (the slot column, and the bottom row's pack-switch/
 ///     globe/backspace/return) animate in all at once, spring-driven; "0" glides from its mini
 ///     spot into its real bottom-row slot simply because its siblings appear around it in the
 ///     same `UIStackView` row.
-///  3. **Crown** — the claimed pack's row cascades in above the grid, left-to-right, ~40ms/key.
-///     Skipped entirely when no pack was claimed.
+///  3. **Crown** — the **Math pack row** cascades in above the grid, left-to-right, ~40ms/key.
+///     Math is everyone's free pack (rev 3), so the crown stage ALWAYS plays — the rev-2
+///     claimed-pack variant left skippers with no third act. Labels come from
+///     `OnboardingMockLayout.build(pack: .math)` (the unit-tested single source that hand-mirrors
+///     the Keyboard target's math row — `PackKeys.symbols(for: .math)` is `[]`).
 /// Reduce Motion collapses straight to the finished state — one static frame, no movement.
 fileprivate final class OnboardingFinishBuildUpView: UIView {
     private static let stage2Delay: TimeInterval = 0.6
@@ -575,13 +570,18 @@ fileprivate final class OnboardingFinishBuildUpView: UIView {
         accessibilityTraits = .staticText
     }
 
-    /// Plays the build-up once. `completion` fires after the last stage settles (immediately
-    /// after stage 2 when there's no claimed pack, since stage 3 is skipped entirely).
-    func play(claimedPack: KeyboardType?, completion: @escaping () -> Void) {
-        accessibilityLabel = OnboardingFinishBuildUpView.accessibilityDescription(claimedPack: claimedPack)
+    /// The crown row's key labels — the Math pack row, single-sourced from the same unit-tested
+    /// builder every onboarding keyboard mock renders from.
+    private static var crownLabels: [String] {
+        (OnboardingMockLayout.build(pack: .math).packRow ?? []).map { $0.label }
+    }
+
+    /// Plays the build-up once. `completion` fires after the last stage settles.
+    func play(completion: @escaping () -> Void) {
+        accessibilityLabel = OnboardingFinishBuildUpView.accessibilityDescription
 
         guard !UIAccessibility.isReduceMotionEnabled else {
-            applyFinalStateInstantly(claimedPack: claimedPack)
+            applyFinalStateInstantly()
             completion()
             return
         }
@@ -595,7 +595,7 @@ fileprivate final class OnboardingFinishBuildUpView: UIView {
 
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.stage2Delay) { [weak self] in
             self?.playStage2 {
-                self?.playStage3(claimedPack: claimedPack, completion: completion)
+                self?.playStage3(completion: completion)
             }
         }
     }
@@ -612,12 +612,8 @@ fileprivate final class OnboardingFinishBuildUpView: UIView {
         })
     }
 
-    private func playStage3(claimedPack: KeyboardType?, completion: @escaping () -> Void) {
-        guard let claimedPack = claimedPack else {
-            completion()
-            return
-        }
-        let labels = PackKeys.symbols(for: claimedPack)
+    private func playStage3(completion: @escaping () -> Void) {
+        let labels = Self.crownLabels
         guard !labels.isEmpty else {
             completion()
             return
@@ -653,7 +649,7 @@ fileprivate final class OnboardingFinishBuildUpView: UIView {
         }
     }
 
-    private func applyFinalStateInstantly(claimedPack: KeyboardType?) {
+    private func applyFinalStateInstantly() {
         alpha = 1
         transform = .identity
         slotKeys.forEach { $0.isHidden = false }
@@ -661,8 +657,7 @@ fileprivate final class OnboardingFinishBuildUpView: UIView {
         packRow?.removeFromSuperview()
         packRow = nil
 
-        guard let claimedPack = claimedPack else { return }
-        let labels = PackKeys.symbols(for: claimedPack)
+        let labels = Self.crownLabels
         guard !labels.isEmpty else { return }
         let row = buildPackRow(labels: labels)
         packRow = row
@@ -685,11 +680,8 @@ fileprivate final class OnboardingFinishBuildUpView: UIView {
         return row
     }
 
-    private static func accessibilityDescription(claimedPack: KeyboardType?) -> String {
-        guard let claimedPack = claimedPack else {
-            return NSLocalizedString("An animation of your NumPad keyboard assembling itself, from a simple number pad into its full layout.", comment: "Accessibility description for the onboarding finish keyboard build-up animation, no pack claimed")
-        }
-        return String(format: NSLocalizedString("An animation of your NumPad keyboard assembling itself, from a simple number pad into its full layout topped with your claimed %@ row.", comment: "Accessibility description for the onboarding finish keyboard build-up animation; placeholder is the claimed pack's localized name"), claimedPack.name)
+    private static var accessibilityDescription: String {
+        NSLocalizedString("An animation of your NumPad keyboard assembling itself, from a simple number pad into its full layout topped with the free Math pack row.", comment: "Accessibility description for the onboarding finish keyboard build-up animation")
     }
 }
 
