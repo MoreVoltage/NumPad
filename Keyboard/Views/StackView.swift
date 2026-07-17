@@ -32,6 +32,11 @@ class StackView: UIView {
             let outerStackView = UIStackView(axis: .horizontal, distribution: .fill, spacing: spacing)
             let innerStackView = UIStackView(axis: .horizontal, distribution: .fillEqually, spacing: spacing)
             let scrollableRow = isCustom ? (row == 0 && customHasTopRow == true) : (row == 0 && keyboardType != .default)
+            // The pack row: row 0 of a non-default pack (the extra symbols row, e.g. $ € £ ¥).
+            // Scoped to the legacy (non-custom-keyboard) path, matching `scrollableRow`'s own
+            // non-custom branch above — the custom keyboard's top-row slot isn't necessarily a
+            // pack row (it can host the user's Custom pack keys), so it's left out of scope here.
+            let isPackRow = !isCustom && row == 0 && keyboardType != .default
             if scrollableRow {
                 // Make the top pack row horizontally scrollable when it overflows
                 let scrollView = UIScrollView()
@@ -54,7 +59,7 @@ class StackView: UIView {
             for (column, item) in rowItems.enumerated() {
                 let position = (row, column)
                 let cell = Cell(type: .custom)
-                cell.configure(item, roundedCorners: roundedCorners, touchDown: {
+                cell.configure(item, roundedCorners: roundedCorners, isPackRow: isPackRow, touchDown: {
                     touchDown(position, item)
                 }, tapped: {
                     tapped(position, item)

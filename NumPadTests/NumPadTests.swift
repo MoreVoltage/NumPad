@@ -1280,7 +1280,9 @@ final class OnboardingFlowTests: XCTestCase {
 
 final class OnboardingStepTests: XCTestCase {
     func testStepsSequenceInOrderFromWowToTryIt() {
-        XCTAssertEqual(OnboardingStep.wow.next, .enable)
+        XCTAssertEqual(OnboardingStep.wow.next, .freePack)
+        XCTAssertEqual(OnboardingStep.freePack.next, .look)
+        XCTAssertEqual(OnboardingStep.look.next, .enable)
         XCTAssertEqual(OnboardingStep.enable.next, .tryIt)
     }
 
@@ -1290,8 +1292,23 @@ final class OnboardingStepTests: XCTestCase {
 
     func testAnalyticsValuesAreStable() {
         XCTAssertEqual(OnboardingStep.wow.analyticsValue, "wow")
+        XCTAssertEqual(OnboardingStep.freePack.analyticsValue, "free_pack")
+        XCTAssertEqual(OnboardingStep.look.analyticsValue, "look")
         XCTAssertEqual(OnboardingStep.enable.analyticsValue, "enable")
         XCTAssertEqual(OnboardingStep.tryIt.analyticsValue, "try_it")
+    }
+
+    func testAdvanceRoutingSkipsFreePackWhenTheOfferIsInactive() {
+        // Already claimed / Pro / RC off / paywall off: WOW routes straight to LOOK.
+        XCTAssertEqual(OnboardingStep.nextStep(after: .wow, freePackOfferActive: false), .look)
+        XCTAssertEqual(OnboardingStep.nextStep(after: .wow, freePackOfferActive: true), .freePack)
+    }
+
+    func testAdvanceRoutingNeverSkipsTheOtherSteps() {
+        XCTAssertEqual(OnboardingStep.nextStep(after: .freePack, freePackOfferActive: true), .look)
+        XCTAssertEqual(OnboardingStep.nextStep(after: .look, freePackOfferActive: false), .enable)
+        XCTAssertEqual(OnboardingStep.nextStep(after: .enable, freePackOfferActive: false), .tryIt)
+        XCTAssertNil(OnboardingStep.nextStep(after: .tryIt, freePackOfferActive: true))
     }
 
     func testEnableStepAutoAdvancesOnceTheKeyboardIsDetectedEnabled() {
@@ -1406,5 +1423,30 @@ final class FreePackTests: XCTestCase {
         XCTAssertTrue(Monetization.claimFreePack(.finance))
         XCTAssertFalse(Monetization.claimFreePack(.units))
         XCTAssertEqual(Monetization.claimedFreePack, .finance)
+    }
+}
+
+// MARK: - High-contrast pack row (opt-in accent-tinted pack-row key styling)
+
+final class HighContrastPackRowPrefTests: XCTestCase {
+    override func setUp() {
+        super.setUp()
+        UserDefaults.group.removeObject(forKey: Constants.highContrastPackRow.rawValue)
+    }
+
+    override func tearDown() {
+        UserDefaults.group.removeObject(forKey: Constants.highContrastPackRow.rawValue)
+        super.tearDown()
+    }
+
+    func testDefaultsToFalse() {
+        XCTAssertFalse(UserPrefs.highContrastPackRow)
+    }
+
+    func testRoundTripsThroughStorage() {
+        UserPrefs.highContrastPackRow = true
+        XCTAssertTrue(UserPrefs.highContrastPackRow)
+        UserPrefs.highContrastPackRow = false
+        XCTAssertFalse(UserPrefs.highContrastPackRow)
     }
 }

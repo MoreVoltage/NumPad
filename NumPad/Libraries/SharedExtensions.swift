@@ -186,6 +186,9 @@ enum Constants: String {
     // à-la-carte pack ("" = unclaimed). App group so the keyboard's gating reads the same value;
     // validated on every read (see Monetization.validatedFreePackClaim).
     case freePackChoice
+    // High-contrast pack row: opt-in accent-tinted key styling for the pack row (row 0 of a
+    // non-default pack). Default OFF — normal key styling unchanged.
+    case highContrastPackRow
 }
 
 // MARK: - Cross-process settings sync (App ↔︎ Keyboard Extension)
@@ -581,6 +584,12 @@ struct UserPrefs {
         get { Handedness(rawValue: _handedness) ?? .default }
         set { _handedness = newValue.rawValue }
     }
+
+    // High-contrast pack row: renders the pack row (row 0 of a non-default pack, e.g. the
+    // $ € £ ¥ symbols row) with accent-tinted key backgrounds + white text instead of the normal
+    // key styling, so it visually pops. Default OFF — normal key styling unchanged.
+    @UserDefault(key: Constants.highContrastPackRow.rawValue, defaultValue: false, userDefaults: .group)
+    static var highContrastPackRow: Bool
 }
 
 // MARK: - Experimental Feature Flags

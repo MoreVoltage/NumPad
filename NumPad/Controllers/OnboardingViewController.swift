@@ -24,6 +24,16 @@ final class OnboardingViewController: UIViewController {
         vc.onContinue = { [weak self] in self?.advance(from: .wow) }
         return vc
     }()
+    private lazy var freePackViewController: OnboardingFreePackViewController = {
+        let vc = OnboardingFreePackViewController()
+        vc.onContinue = { [weak self] in self?.advance(from: .freePack) }
+        return vc
+    }()
+    private lazy var lookViewController: OnboardingLookViewController = {
+        let vc = OnboardingLookViewController()
+        vc.onContinue = { [weak self] in self?.advance(from: .look) }
+        return vc
+    }()
     private lazy var enableViewController: OnboardingEnableViewController = {
         let vc = OnboardingEnableViewController()
         vc.onEnabled = { [weak self] in self?.advance(from: .enable) }
@@ -73,13 +83,18 @@ final class OnboardingViewController: UIViewController {
     private func child(for step: OnboardingStep) -> UIViewController {
         switch step {
         case .wow: return wowViewController
+        case .freePack: return freePackViewController
+        case .look: return lookViewController
         case .enable: return enableViewController
         case .tryIt: return tryItViewController
         }
     }
 
     private func advance(from step: OnboardingStep) {
-        guard currentStep == step, let next = step.next else { return }
+        // Routing (not bare `next`) so the FREE PACK step is skipped whenever the claim offer
+        // isn't active — already claimed, Pro/grandfathered, RC switch off, or paywall off.
+        guard currentStep == step,
+              let next = OnboardingStep.nextStep(after: step, freePackOfferActive: OnboardingFreePackViewController.shouldShow) else { return }
         if step == .wow { wowViewController.stop() }
         showStep(next, animated: true)
     }

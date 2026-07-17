@@ -80,7 +80,23 @@ class Cell: Button {
 }
 
 extension Cell {
-    func configure(_ item: Item, roundedCorners: Bool, touchDown: @escaping () -> Void, tapped: @escaping () -> Void) {
+    /// Pure decision for the "High-contrast pack row" preference: given a key's normally-themed
+    /// scheme, whether it sits in the pack row (row 0 of a non-default pack), and the user's
+    /// toggle, returns either the scheme unchanged or an accent-tinted-background/white-text
+    /// override. Deliberately takes no UserDefaults/theme lookups of its own — `configure` below
+    /// resolves those live values and passes them in — so the decision reads (and could be
+    /// verified) in isolation from the rest of the button-styling side effects.
+    static func effectiveScheme(_ normalScheme: Item.Style.Scheme, isPackRow: Bool, highContrastEnabled: Bool, accent: UIColor) -> Item.Style.Scheme {
+        guard isPackRow, highContrastEnabled else { return normalScheme }
+        // White text on the accent color regardless of theme — that's the whole point of "pops".
+        return Item.Style.Scheme(control: .white, background: accent, highlightedBackground: accent.withAlphaComponent(0.8))
+    }
+
+    /// - Parameter isPackRow: true for keys in row 0 of a non-default pack (the extra symbols row,
+    ///   e.g. $ € £ ¥). Combined with `UserPrefs.highContrastPackRow` to opt those keys into the
+    ///   accent-tinted/white-text styling above; false (default) renders normal theme styling
+    ///   unchanged, matching every call site that doesn't care about the pack row.
+    func configure(_ item: Item, roundedCorners: Bool, isPackRow: Bool = false, touchDown: @escaping () -> Void, tapped: @escaping () -> Void) {
         // Never set a plain button title — Button Shapes would underline it. Render via keyLabel.
         self.title = nil
         keyLabel.text = item.title
@@ -99,11 +115,12 @@ extension Cell {
         self.image = item.imageName.flatMap { UIImage(named: $0) ?? UIImage(systemName: $0) }.map { item.isReversed ? $0.imageFlippedForRightToLeftLayoutDirection() : $0 }
         self.setImage(self.image, for: .highlighted)
         self.setImage(self.image, for: .selected)
-        self.scheme = item.style.scheme
-        keyLabel.textColor = item.style.scheme.control
+        let scheme = Cell.effectiveScheme(item.style.scheme, isPackRow: isPackRow, highContrastEnabled: UserPrefs.highContrastPackRow, accent: .primary)
+        self.scheme = scheme
+        keyLabel.textColor = scheme.control
         self.layer.cornerRadius = roundedCorners ? KeyMetrics.cornerRadius : 0
         self.layer.shadowOpacity = roundedCorners ? 1 : 0
-        self.layer.shadowColor = item.style.scheme.highlightedBackground.withAlphaComponent(0.5).cgColor
+        self.layer.shadowColor = scheme.highlightedBackground.withAlphaComponent(0.5).cgColor
         self.layer.shadowOffset = CGSize(width: 0, height: 1)
         self.layer.shadowRadius = 0
         self.removeTarget(nil, action: nil, for: .allEvents)
