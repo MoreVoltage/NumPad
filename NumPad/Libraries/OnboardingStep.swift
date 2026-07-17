@@ -49,4 +49,31 @@ enum OnboardingEnableStep {
     static func shouldAutoAdvance(keyboardEnabled: Bool, alreadyAdvanced: Bool) -> Bool {
         keyboardEnabled && !alreadyAdvanced
     }
+
+    /// What the ENABLE step shows, driven purely by how many times the user has returned to the
+    /// app from Settings without having enabled the keyboard yet (the "no-luck ladder" — plan
+    /// `docs/plans/2026-07-16-onboarding-spectacle-plan.md` §3 step 4 / §5). Only returns that
+    /// followed an explicit "Open Settings" / "Try again" tap count as an attempt — a return with
+    /// no such tap (e.g. the user just switched apps and back) must not advance the ladder, which
+    /// is why the caller tracks that separately rather than folding it into this pure function.
+    enum Presentation: Equatable {
+        /// First visit: the animated Settings walkthrough loop (or its static Reduce Motion
+        /// fallback).
+        case walkthrough
+        /// Returned once without enabling: slowed down, explicit numbered 1/2/3 steps.
+        case numberedSteps
+        /// Returned twice or more without enabling: the full instructions content (header, steps,
+        /// footer) rendered inline.
+        case fullGuide
+    }
+
+    /// Pure ladder transition. Negative `attempts` can't happen in practice but is treated as 0
+    /// (repo convention: validate defensively at the boundary rather than trust the caller).
+    static func presentation(afterUnenabledReturns attempts: Int) -> Presentation {
+        switch max(attempts, 0) {
+        case 0: return .walkthrough
+        case 1: return .numberedSteps
+        default: return .fullGuide
+        }
+    }
 }
