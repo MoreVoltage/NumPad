@@ -170,6 +170,17 @@ final class OnboardingTryItViewController: UIViewController {
         startTime = Date()
         buildMissionsLayout()
 
+        // The missions point at Math-pack keys (25×4=, %): make the free Math pack the active one
+        // so the row the instructions reference is actually on the keyboard. This is a real fresh-
+        // install bug, not just replay residue — RC's default_pack default is `.default` (NO pack
+        // row), so without this a brand-new user cannot type × or = at all without first
+        // discovering the pack switcher. Math is free for everyone (rev 3), so this never
+        // surfaces locked content.
+        if KeyboardType.selected != .math {
+            KeyboardType.selected = .math
+            SettingsSync.post()
+        }
+
         // Raise the keyboard once this step has settled on screen. Scheduled directly (rather than
         // from viewWillAppear/viewDidAppear) for the same containment reason documented in
         // OnboardingWowViewController — this step is swapped in after the onboarding container is
@@ -180,8 +191,23 @@ final class OnboardingTryItViewController: UIViewController {
         #if DEBUG
         guard !DebugDeepLinkRoute.shouldCalmOnboardingForUITest else { return }
         #endif
+        focusTextFieldWhenSettled()
+    }
+
+    /// Focuses the field with retries. A single 0.5s-delayed `becomeFirstResponder` raced the
+    /// container's 0.4s+ spring step-transition — firing while the view wasn't in a window yet is
+    /// a silent no-op, which is exactly the "keyboard never popped up" report from the 2.0.1
+    /// device pass. Retrying until the view is attached (bounded, and abandoned once the user has
+    /// moved on to the FINISH state) makes the raise reliable without any timing assumptions.
+    private func focusTextFieldWhenSettled(attempt: Int = 0) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-            self?.textField.becomeFirstResponder()
+            guard let self = self, !self.didTransitionToFinish, !self.textField.isFirstResponder else { return }
+            if self.view.window != nil {
+                self.textField.becomeFirstResponder()
+            }
+            if !self.textField.isFirstResponder && attempt < 4 {
+                self.focusTextFieldWhenSettled(attempt: attempt + 1)
+            }
         }
     }
 
@@ -211,11 +237,17 @@ final class OnboardingTryItViewController: UIViewController {
         textField.delegate = self
         textField.addTarget(self, action: #selector(textFieldEditingChanged), for: .editingChanged)
 
+        // The accessory action ONLY lowers the keyboard — it must never end the wizard. The 2.0.1
+        // device pass showed users tap the accessory checkmark expecting dismissal and instead got
+        // dumped out of onboarding entirely (it was wired to the same skip handler as the ghost
+        // Done button). A hide-keyboard glyph makes the intent unmistakable.
         let toolbar = UIToolbar()
         toolbar.sizeToFit()
         let flex = UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil)
-        let doneItem = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(skipDoneTapped))
-        toolbar.items = [flex, doneItem]
+        let hideKeyboardItem = UIBarButtonItem(image: UIImage(systemName: "keyboard.chevron.compact.down"),
+                                               style: .plain, target: self, action: #selector(hideKeyboardTapped))
+        hideKeyboardItem.accessibilityLabel = NSLocalizedString("Hide keyboard", comment: "Accessibility label for the onboarding missions keyboard-dismiss accessory button")
+        toolbar.items = [flex, hideKeyboardItem]
         textField.inputAccessoryView = toolbar
 
         // Ghost style — this is a skip action, not the primary CTA (that's "Start typing" in the
@@ -225,11 +257,22 @@ final class OnboardingTryItViewController: UIViewController {
         doneButton.accessibilityIdentifier = "onboarding.tryIt.done"
         doneButton.addTarget(self, action: #selector(skipDoneTapped), for: .touchUpInside)
 
-        let stack = UIStackView(arrangedSubviews: [headlineLabel, missionsStack, textField, doneButton])
+        // iOS offers no API to force WHICH keyboard rises — the user's active keyboard appears.
+        // For anyone whose active keyboard isn't NumPad, the globe hint is the only bridge.
+        let switchHintLabel = UILabel()
+        switchHintLabel.text = NSLocalizedString("Seeing a different keyboard? Tap 🌐 to switch to NumPad.", comment: "Onboarding MISSIONS step hint shown under the practice field for users whose active keyboard is not NumPad")
+        switchHintLabel.font = .preferredFont(forTextStyle: .footnote)
+        switchHintLabel.textColor = .secondaryLabel
+        switchHintLabel.textAlignment = .center
+        switchHintLabel.numberOfLines = 0
+        switchHintLabel.adjustsFontForContentSizeCategory = true
+
+        let stack = UIStackView(arrangedSubviews: [headlineLabel, missionsStack, textField, switchHintLabel, doneButton])
         stack.axis = .vertical
         stack.spacing = 24
         stack.setCustomSpacing(32, after: headlineLabel)
         stack.setCustomSpacing(32, after: missionsStack)
+        stack.setCustomSpacing(10, after: textField)
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
         contentStack = stack
@@ -333,6 +376,10 @@ final class OnboardingTryItViewController: UIViewController {
     }
 
     // MARK: Actions
+
+    @objc private func hideKeyboardTapped() {
+        textField.resignFirstResponder()
+    }
 
     @objc private func skipDoneTapped() {
         textField.resignFirstResponder()

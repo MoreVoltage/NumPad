@@ -139,9 +139,9 @@ final class OnboardingWowViewController: UIViewController {
             continueButton.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -32),
             continueButton.heightAnchor.constraint(equalToConstant: 52),
 
-            // ...keyboard snug above it (an exact gap, not a ceiling, so the mock's own natural size
-            // — which flexes ±the pack row's height as scenarios rotate — never leaves a stray gap
-            // to the CTA; that flex is absorbed upward, into `montageContainer`'s height, below).
+            // ...keyboard snug above it. The mock's height is CONSTANT (the pack-row slot is
+            // always reserved and merely fades — see OnboardingKeyboardMockView.buildLayout), so
+            // nothing above or below it moves as scenarios rotate between packs and the bare pad.
             mockView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 24),
             mockView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -24),
             mockView.bottomAnchor.constraint(equalTo: continueButton.topAnchor, constant: -24),

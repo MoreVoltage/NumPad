@@ -92,6 +92,10 @@ struct OnboardingMockLayout: Equatable {
         switch pack {
         case .math, .math2:
             symbols = mathSymbols
+        case .datetime:
+            // Date & Time isn't a simple symbol row (PackKeys returns [] for it) — its real keys
+            // carry short token labels (Date/Time/D+T/…), same source the real keyboard renders.
+            symbols = DateTimeTokens.ordered.map { $0.label }
         default:
             symbols = PackKeys.symbols(for: pack)
         }
@@ -210,7 +214,11 @@ final class OnboardingKeyboardMockView: UIView {
             packRowStack.topAnchor.constraint(equalTo: packRowContainer.topAnchor),
             packRowStack.bottomAnchor.constraint(equalTo: packRowContainer.bottomAnchor)
         ])
-        packRowHeightConstraint = packRowContainer.heightAnchor.constraint(equalToConstant: 0)
+        // The pack-row slot ALWAYS occupies its full height — packless states just render it
+        // transparent. Collapsing it to 0 made the whole mock (and everything laid out around it)
+        // jump by a row's height every time a scenario swapped between a pack and the bare numpad
+        // (2.0.1 device pass: "don't move the content when the keyboard pack is displayed").
+        packRowHeightConstraint = packRowContainer.heightAnchor.constraint(equalToConstant: Self.keyRowHeight)
         packRowHeightConstraint.isActive = true
 
         numberRowsStack.axis = .vertical
@@ -279,20 +287,18 @@ final class OnboardingKeyboardMockView: UIView {
             packRowStack.addArrangedSubview(makeKeyView(for: key, theme: theme))
         }
 
-        let targetHeight: CGFloat = (keys?.isEmpty ?? true) ? 0 : Self.keyRowHeight
+        // Fade only — the slot's height is fixed (see buildLayout), so pack swaps never reflow
+        // the layout around the mock.
+        let targetAlpha: CGFloat = (keys?.isEmpty ?? true) ? 0 : 1
 
         guard animated, !UIAccessibility.isReduceMotionEnabled else {
-            packRowHeightConstraint.constant = targetHeight
-            packRowContainer.alpha = 1
-            layoutIfNeeded()
+            packRowContainer.alpha = targetAlpha
             return
         }
 
-        packRowContainer.alpha = 0
-        packRowHeightConstraint.constant = targetHeight
+        if targetAlpha == 1 { packRowContainer.alpha = 0 }
         UIView.animate(withDuration: 0.28) {
-            self.packRowContainer.alpha = 1
-            self.layoutIfNeeded()
+            self.packRowContainer.alpha = targetAlpha
         }
     }
 

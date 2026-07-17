@@ -52,8 +52,8 @@ final class OnboardingLookViewController: UIViewController {
         refreshSelectionUI()
 
         // A pack row (rather than the bare default numpad) is what makes the high-contrast toggle
-        // above have a visible payoff — mirrors the FREE PACK step's fallback for "no claim yet".
-        mockView.setPack(Monetization.claimedFreePack ?? .math)
+        // above have a visible payoff — Math, the universal free pack (rev 3).
+        mockView.setPack(.math)
     }
 
     private func buildLayout() {
@@ -74,12 +74,17 @@ final class OnboardingLookViewController: UIViewController {
 
         let swatchScrollView = buildSwatchRow()
 
-        proNoteLabel.text = NSLocalizedString("Included with Pro", comment: "Onboarding LOOK step note shown when previewing a premium theme without unlocking it")
+        // The full Pro explanation (owner note, 2.0.1 pass): previewing a Pro color must say BOTH
+        // that it's part of Pro AND what Pro gets them. The text is set permanently and toggled
+        // via alpha (never isHidden) so the caption's space is always reserved — showing it must
+        // not shove the toggle/preview/CTA down (the old show/hide reflowed the whole column).
+        proNoteLabel.text = NSLocalizedString("This look is part of NumPad Pro — preview it now. Pro unlocks it plus every pack and the custom keyboard, once, forever.", comment: "Onboarding LOOK step note shown when previewing a premium theme without owning Pro")
         proNoteLabel.font = .preferredFont(forTextStyle: .footnote)
         proNoteLabel.textColor = .secondaryLabel
         proNoteLabel.textAlignment = .center
         proNoteLabel.numberOfLines = 0
-        proNoteLabel.isHidden = true
+        proNoteLabel.adjustsFontForContentSizeCategory = true
+        proNoteLabel.alpha = 0
 
         let toggleRow = buildHighContrastToggleRow()
 
@@ -245,7 +250,8 @@ final class OnboardingLookViewController: UIViewController {
         for (theme, button) in swatchButtons {
             button.configure(isSelected: theme == previewedTheme, isPremiumBadge: Monetization.isLocked(theme: theme))
         }
-        proNoteLabel.isHidden = !Monetization.isLocked(theme: previewedTheme)
+        // Alpha, not isHidden: the note's space stays reserved either way (no layout shift).
+        proNoteLabel.alpha = Monetization.isLocked(theme: previewedTheme) ? 1 : 0
     }
 
     @objc private func highContrastChanged() {

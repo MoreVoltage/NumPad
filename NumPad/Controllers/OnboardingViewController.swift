@@ -125,9 +125,16 @@ final class OnboardingViewController: UIViewController {
         addChild(child)
         child.view.translatesAutoresizingMaskIntoConstraints = false
         view.insertSubview(child.view, at: 0)
+        // Steps render as a centered column capped at 600pt: full-bleed on every iPhone (which is
+        // narrower), a phone-like column on iPad instead of edge-to-edge stretched content (2.0.1
+        // device-pass note: iPad is a different experience). Both the container and every step use
+        // .systemBackground, so the letterboxing is invisible.
+        let fullWidth = child.view.widthAnchor.constraint(equalTo: view.widthAnchor)
+        fullWidth.priority = UILayoutPriority(999)
         NSLayoutConstraint.activate([
-            child.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            child.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            child.view.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            child.view.widthAnchor.constraint(lessThanOrEqualToConstant: 600),
+            fullWidth,
             child.view.topAnchor.constraint(equalTo: view.topAnchor),
             child.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
@@ -170,8 +177,18 @@ final class OnboardingViewController: UIViewController {
         finish()
     }
 
+    private var isFinishing = false
+
     private func finish() {
-        dismiss(animated: true) { [weak self] in
+        guard !isFinishing else { return }
+        isFinishing = true
+        // Dismiss via the PRESENTER, not self: on the missions step iOS can present its own sheet
+        // over the keyboard (the "Quickly Change Keyboards" tutorial) from this presentation
+        // context, and `self.dismiss` would then dismiss THAT sheet instead of the wizard — the
+        // Done tap appears to do nothing (2.0.1 device pass). The presenter's dismiss always
+        // tears down the whole presented stack, wizard included.
+        let dismisser = presentingViewController ?? self
+        dismisser.dismiss(animated: true) { [weak self] in
             self?.completion()
         }
     }

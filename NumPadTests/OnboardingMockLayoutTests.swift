@@ -33,6 +33,13 @@ final class OnboardingMockLayoutTests: XCTestCase {
         XCTAssertEqual(layout.packRow?.allSatisfy { $0.kind == .pack }, true)
     }
 
+    func testDateTimePackRowUsesTokenLabels() {
+        // PackKeys is empty for Date & Time — its row is the DateTimeTokens short labels, same as
+        // the real keyboard. (Added for the PACKS accordion, which renders every pack's row.)
+        let layout = OnboardingMockLayout.build(pack: .datetime)
+        XCTAssertEqual(layout.packRow?.map { $0.label }, DateTimeTokens.ordered.map { $0.label })
+    }
+
     func testMathPackRowIsPresentEvenThoughPackKeysDoesNotCoverMath() {
         // PackKeys.symbols(for: .math) is empty (Math's row is hand-authored in Item.swift, not
         // PackKeys) — the mock still needs to show it for the WELCOME montage's math scenario.
