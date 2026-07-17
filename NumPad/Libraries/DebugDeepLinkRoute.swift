@@ -29,9 +29,9 @@ enum DebugDeepLinkRoute: Equatable {
     /// `numpad://debug/onboarding` (optionally `?fresh=1`) — presents the first-run onboarding
     /// wizard immediately, bypassing the existing-user/already-shown/keyboard-enabled gates.
     /// `fresh=1` also clears the one-shot state a genuinely fresh install wouldn't have
-    /// (`onboardingShown` + the free-pack claim) so FREE PACK reappears. Exists because deleting
-    /// the app is NOT a reliable reset: iOS can keep the app-group container across a reinstall,
-    /// which makes the install read as an existing user.
+    /// (`onboardingShown` + any dormant free-pack claim). Exists because deleting the app is NOT
+    /// a reliable reset: iOS can keep the app-group container across a reinstall, which makes the
+    /// install read as an existing user.
     case onboardingReplay(fresh: Bool)
 
     /// Parses a `numpad://debug/...` URL into a route. Returns `nil` for any URL whose host isn't
@@ -97,6 +97,16 @@ enum DebugDeepLinkRoute: Equatable {
         }
         return routes
     }
+
+    /// In-process dispatch channel for debug routes, posted with the `numpad://debug/...` URL as the
+    /// notification `object`. Exists because an IN-APP `UIApplication.open` of our own scheme is not
+    /// a reliable trigger: it stores `pendingURL` via the AppDelegate/SceneDelegate URL callbacks,
+    /// but the app never resigns active, so the `didBecomeActiveNotification` drain in
+    /// `ViewController` never fires and the row silently does nothing (observed on device,
+    /// 2026-07-17). Surfaces inside the app (the Store's Debug section) post this instead;
+    /// `ViewController` observes it and executes the parsed route immediately. External drivers
+    /// (`simctl openurl`, `devicectl`) still use the real URL/launch-argument paths.
+    static let dispatchNotification = Notification.Name("com.morevoltage.numpad.debugRouteDispatch")
 
     /// `-skipOnboarding` launch argument: tells `ViewController` to bypass the interactive first-run
     /// onboarding flow (and the upsell triggers that key off it) so XCUITest reaches Home/Store/etc.

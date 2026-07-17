@@ -572,9 +572,10 @@ extension StoreViewController {
         case .debug:
             #if DEBUG
             if indexPath.row == 3, let url = URL(string: "numpad://debug/onboarding?fresh=1") {
-                // Route through the same deep-link plumbing simctl/devicectl use, so the replay
-                // behaves identically no matter which surface triggered it.
-                UIApplication.shared.open(url)
+                // NOT UIApplication.open: an in-app open of our own scheme stores pendingURL but
+                // never fires the didBecomeActive drain (the app stays active), so the row silently
+                // did nothing. The internal notification executes the same parsed route immediately.
+                NotificationCenter.default.post(name: DebugDeepLinkRoute.dispatchNotification, object: url)
             }
             #endif
         }

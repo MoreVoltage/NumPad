@@ -11,6 +11,12 @@ import RevealingSplashView
 
 class ViewController: UIViewController {
     private var deepLinkObserver: NSObjectProtocol?
+    #if DEBUG
+    /// Observes `DebugDeepLinkRoute.dispatchNotification` — the in-process channel the Store's
+    /// Debug rows use, since an in-app `UIApplication.open` of our own scheme never triggers the
+    /// `didBecomeActive` drain (see the constant's doc comment).
+    private var debugRouteObserver: NSObjectProtocol?
+    #endif
     /// The first foreground is handled by `StoreManager.start()` (cold launch); only *subsequent*
     /// activations trigger a downgrade-capable entitlement refresh.
     private var hasBecomeActiveOnce = false
@@ -98,6 +104,13 @@ class ViewController: UIViewController {
             }
         }
         handlePendingDeepLink()
+
+        #if DEBUG
+        debugRouteObserver = NotificationCenter.default.addObserver(forName: DebugDeepLinkRoute.dispatchNotification, object: nil, queue: .main) { [weak self] note in
+            guard let self = self, let url = note.object as? URL, let route = DebugDeepLinkRoute.parse(url) else { return }
+            self.handleDebugDeepLink(route)
+        }
+        #endif
 
         // Push portable data to iCloud when leaving the foreground (only when Pro + sync is on).
         NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { _ in
@@ -380,6 +393,11 @@ class ViewController: UIViewController {
         if let observer = deepLinkObserver {
             NotificationCenter.default.removeObserver(observer)
         }
+        #if DEBUG
+        if let observer = debugRouteObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        #endif
         NotificationCenter.default.removeObserver(self, name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
         NotificationCenter.default.removeObserver(self, name: UIResponder.keyboardWillHideNotification, object: nil)
     }
