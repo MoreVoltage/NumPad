@@ -180,6 +180,13 @@ final class OnboardingPacksViewController: UIViewController {
     /// top content inset; taller content gets inset 0 and just scrolls.
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        updateCenteringInset()
+    }
+
+    /// Also called explicitly after accordion expand/collapse settles: growing the scroll view's
+    /// CONTENT doesn't re-run the controller's viewDidLayoutSubviews, so a stale centered inset
+    /// would otherwise leave a large dead gap above newly-tall content (seen on the iPad pass).
+    private func updateCenteringInset() {
         let excess = scrollView.bounds.height - scrollView.contentSize.height
         scrollView.contentInset.top = max(0, excess / 2)
     }
@@ -270,6 +277,9 @@ final class OnboardingPacksViewController: UIViewController {
         guard expandedPack != pack else {
             expandedPack = nil
             accordionRows[pack]?.setExpanded(false, animated: animate)
+            DispatchQueue.main.asyncAfter(deadline: .now() + (animate ? 0.45 : 0)) { [weak self] in
+                self?.updateCenteringInset()
+            }
             return
         }
 
@@ -287,9 +297,12 @@ final class OnboardingPacksViewController: UIViewController {
         row.setExpanded(true, animated: animate)
         Analytics.logEvent(name: "onboarding_pack_demo_viewed", attributes: ["pack": pack.rawValue])
 
-        // Bring the expanded body into view once its height has settled.
+        // Bring the expanded body into view once its height has settled — after refreshing the
+        // centering inset, which the content-size change alone doesn't recompute.
         DispatchQueue.main.asyncAfter(deadline: .now() + (animate ? 0.35 : 0)) { [weak self] in
             guard let self = self, self.expandedPack == pack, let stack = self.contentStack else { return }
+            self.view.layoutIfNeeded()
+            self.updateCenteringInset()
             let frame = stack.convert(row.frame, from: row.superview)
             self.scrollView.scrollRectToVisible(frame.insetBy(dx: 0, dy: -12), animated: animate)
         }
