@@ -292,16 +292,15 @@ final class OnboardingPacksViewController: UIViewController {
 
     @objc private func cardTapped(_ sender: PackShowcaseCard) {
         let pack = sender.showcase.pack
-        let animate = !UIAccessibility.isReduceMotionEnabled
 
         guard expandedPack != pack else {
-            collapsePanel(animated: animate)
+            collapsePanel(animated: true)
             return
         }
         expandedPack = pack
         for (cardPack, card) in cardsByPack { card.setSelected(cardPack == pack) }
         Analytics.logEvent(name: "onboarding_pack_demo_viewed", attributes: ["pack": pack.rawValue])
-        expandPanel(for: sender.showcase, animated: animate)
+        expandPanel(for: sender.showcase, animated: true)
     }
 
     /// Inserts (or moves) the expansion panel directly after the tapped card's grid row and
@@ -337,10 +336,14 @@ final class OnboardingPacksViewController: UIViewController {
             }
         }
 
-        guard animated else {
+        if UIAccessibility.isReduceMotionEnabled || !animated {
             reposition()
-            reveal()
-            settle()
+            panel.isHidden = false
+            panel.alpha = 0
+            view.layoutIfNeeded() // rows take their final positions instantly (no movement)
+            UIView.animate(withDuration: 0.2, delay: 0, options: [.curveEaseOut], animations: {
+                panel.alpha = 1 // crossfade only — Reduce Motion's alternative is a fade, not a pop
+            }, completion: { _ in settle() })
             return
         }
 
@@ -380,7 +383,10 @@ final class OnboardingPacksViewController: UIViewController {
             panel.removeFromSuperview()
             self?.updateCenteringInset()
         }
-        guard animated else { return finish() }
+        if UIAccessibility.isReduceMotionEnabled || !animated {
+            UIView.animate(withDuration: 0.15, animations: { panel.alpha = 0 }, completion: { _ in finish() })
+            return
+        }
         view.layoutIfNeeded() // commit the open state so the fold has a real "before" to animate from
         UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseOut], animations: {
             panel.isHidden = true
