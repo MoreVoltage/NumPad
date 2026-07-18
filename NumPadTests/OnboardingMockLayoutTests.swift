@@ -92,8 +92,7 @@ final class OnboardingMockLayoutTests: XCTestCase {
         let layout = OnboardingMockLayout.build(pack: nil)
         XCTAssertEqual(layout.bottomRow.map { $0.label }, [
             KeyGlyph.packSwitch,
-            OnboardingMockLayout.globeLabel,
-            "0",
+                        "0",
             OnboardingMockLayout.backspaceLabel,
             OnboardingMockLayout.returnLabel
         ])
@@ -101,6 +100,6 @@ final class OnboardingMockLayoutTests: XCTestCase {
 
     func testBottomRowKinds() {
         let layout = OnboardingMockLayout.build(pack: nil)
-        XCTAssertEqual(layout.bottomRow.map { $0.kind }, [.function, .function, .digit, .function, .function])
+        XCTAssertEqual(layout.bottomRow.map { $0.kind }, [.function, .digit, .function, .function])
     }
 }

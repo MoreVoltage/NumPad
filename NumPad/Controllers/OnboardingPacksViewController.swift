@@ -221,11 +221,11 @@ final class OnboardingPacksViewController: UIViewController {
         contentStack = stack
 
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor, constant: 32),
-            stack.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor, constant: -32),
+            stack.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor, constant: 20),
+            stack.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor, constant: -20),
             stack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: 8),
             stack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -8),
-            stack.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor, constant: -64)
+            stack.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor, constant: -40)
         ])
         // Every swap starts the new state from the top, not wherever the old one was scrolled.
         scrollView.setContentOffset(CGPoint(x: 0, y: -scrollView.adjustedContentInset.top), animated: false)
@@ -328,8 +328,12 @@ final class OnboardingPacksViewController: UIViewController {
             guard let self = self, self.expandedPack == showcase.pack else { return }
             self.updateCenteringInset()
             if let stack = self.contentStack {
-                let frame = stack.convert(panel.frame, from: panel.superview)
-                self.scrollView.scrollRectToVisible(frame.insetBy(dx: 0, dy: -12), animated: animated)
+                // Reveal the panel AND ~52pt beyond its bottom — the next card row peeks below,
+                // signalling there's more to scroll (owner note, round 3).
+                var frame = stack.convert(panel.frame, from: panel.superview)
+                frame.size.height += 52
+                frame.origin.y -= 8
+                self.scrollView.scrollRectToVisible(frame, animated: animated)
             }
         }
 
@@ -344,7 +348,7 @@ final class OnboardingPacksViewController: UIViewController {
             reposition()
             panel.isHidden = true
             panel.alpha = 0
-            UIView.animate(withDuration: 0.4, delay: 0, usingSpringWithDamping: 0.85, initialSpringVelocity: 0.3, options: [], animations: reveal, completion: { _ in settle() })
+            UIView.animate(withDuration: 0.45, delay: 0, usingSpringWithDamping: 0.9, initialSpringVelocity: 0.2, options: [.curveEaseOut], animations: reveal, completion: { _ in settle() })
         } else {
             // Moving between rows: fold the panel shut where it is, then open at the new row.
             UIView.animate(withDuration: 0.2, animations: {
@@ -353,7 +357,7 @@ final class OnboardingPacksViewController: UIViewController {
                 self.view.layoutIfNeeded()
             }, completion: { _ in
                 reposition()
-                UIView.animate(withDuration: 0.35, delay: 0, usingSpringWithDamping: 0.85, initialSpringVelocity: 0.3, options: [], animations: reveal, completion: { _ in settle() })
+                UIView.animate(withDuration: 0.4, delay: 0, usingSpringWithDamping: 0.9, initialSpringVelocity: 0.2, options: [.curveEaseOut], animations: reveal, completion: { _ in settle() })
             })
         }
     }

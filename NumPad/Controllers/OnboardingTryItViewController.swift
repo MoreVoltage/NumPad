@@ -603,14 +603,13 @@ fileprivate final class OnboardingFinishBuildUpView: UIView {
         // this row (centered under the grid via `rowsStack`'s alignment) IS the mini numpad's
         // standalone "0 below the 3×3 grid."
         let packSwitchKey = MiniKeyView(systemImageName: KeyGlyph.packSwitch)
-        let globeKey = MiniKeyView(systemImageName: "globe")
         let zeroKey = MiniKeyView(text: "0")
         let backKey = MiniKeyView(systemImageName: "delete.left")
         let returnKey = MiniKeyView(systemImageName: "return")
-        bottomExtraKeys = [packSwitchKey, globeKey, backKey, returnKey]
+        bottomExtraKeys = [packSwitchKey, backKey, returnKey]
         bottomExtraKeys.forEach { $0.isHidden = true }
 
-        let bottomRow = UIStackView(arrangedSubviews: [packSwitchKey, globeKey, zeroKey, backKey, returnKey])
+        let bottomRow = UIStackView(arrangedSubviews: [packSwitchKey, zeroKey, backKey, returnKey])
         bottomRow.axis = .horizontal
         bottomRow.spacing = 6
         bottomRow.alignment = .center

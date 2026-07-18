@@ -47,9 +47,9 @@ struct OnboardingMockLayout: Equatable {
     /// The 3 digit rows, each `[1-9 digit, 1-9 digit, 1-9 digit, slot key]` — mirrors
     /// `Item.all()`'s `zip(numbers(), characters())` pairing exactly.
     let numberRows: [[Key]]
-    /// `packSwitch · globe · 0 · backspace · return` — mirrors `Item.all(includeSwitchKey: true)`'s
-    /// bottom row exactly (onboarding always shows the globe key, unlike the live keyboard which
-    /// only gets one when iOS says another keyboard is installed).
+    /// `packSwitch · 0 · backspace · return` — the fixed bottom row, minus the globe key (the
+    /// wizard's mock deliberately doesn't advertise keyboard switching; the live keyboard only
+    /// shows a globe when iOS requires one anyway).
     let bottomRow: [Key]
 
     /// SF Symbol name backing the mock's globe key. The real keyboard's globe key uses a bundled
@@ -75,9 +75,10 @@ struct OnboardingMockLayout: Equatable {
             digits.map { Key(label: $0, kind: .digit) } + [Key(label: slot, kind: .slot)]
         }
 
+        // No globe key: the wizard's mock isn't a place to advertise switching keyboards
+        // (owner note, device-pass round 3) — ⊞ · 0 · ⌫ · return.
         let bottomRow: [Key] = [
             Key(label: KeyGlyph.packSwitch, kind: .function),
-            Key(label: globeLabel, kind: .function),
             Key(label: "0", kind: .digit),
             Key(label: backspaceLabel, kind: .function),
             Key(label: returnLabel, kind: .function)
@@ -112,8 +113,7 @@ final class OnboardingKeyboardMockView: UIView {
 
     private let packRowContainer = UIView()
     private let packRowStack = UIStackView()
-    private var packRowHeightConstraint: NSLayoutConstraint!
-    private let numberRowsStack = UIStackView()
+    private let outerStack = UIStackView()
     private let bottomRowStack = UIStackView()
 
     /// Every currently-rendered key, keyed by its model label — lets `pressKey(withLabel:)` find
@@ -214,36 +214,29 @@ final class OnboardingKeyboardMockView: UIView {
             packRowStack.topAnchor.constraint(equalTo: packRowContainer.topAnchor),
             packRowStack.bottomAnchor.constraint(equalTo: packRowContainer.bottomAnchor)
         ])
-        // The pack-row slot ALWAYS occupies its full height — packless states just render it
-        // transparent. Collapsing it to 0 made the whole mock (and everything laid out around it)
-        // jump by a row's height every time a scenario swapped between a pack and the bare numpad
-        // (2.0.1 device pass: "don't move the content when the keyboard pack is displayed").
-        packRowHeightConstraint = packRowContainer.heightAnchor.constraint(equalToConstant: Self.keyRowHeight)
-        packRowHeightConstraint.isActive = true
-
-        numberRowsStack.axis = .vertical
-        numberRowsStack.spacing = Self.keySpacing
-        numberRowsStack.distribution = .fillEqually
-        numberRowsStack.translatesAutoresizingMaskIntoConstraints = false
 
         bottomRowStack.axis = .horizontal
         bottomRowStack.spacing = Self.keySpacing
         bottomRowStack.distribution = .fillEqually
-        bottomRowStack.translatesAutoresizingMaskIntoConstraints = false
 
-        let outer = UIStackView(arrangedSubviews: [packRowContainer, numberRowsStack, bottomRowStack])
-        outer.axis = .vertical
-        outer.spacing = Self.keySpacing
-        outer.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(outer)
+        // ONE fill-equally column: pack row + 3 digit rows + bottom row all share the mock's
+        // FIXED overall height. Hiding the pack row redistributes its share to the other rows —
+        // the keyboard "resizes to fit" (taller keys, like a real packless keyboard) instead of
+        // leaving a dead strip, and the mock's frame never changes so surrounding content never
+        // jumps (device-pass rounds 1+3 reconciled).
+        outerStack.axis = .vertical
+        outerStack.spacing = Self.keySpacing
+        outerStack.distribution = .fillEqually
+        outerStack.translatesAutoresizingMaskIntoConstraints = false
+        outerStack.addArrangedSubview(packRowContainer)
+        addSubview(outerStack)
 
         NSLayoutConstraint.activate([
-            outer.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.keySpacing),
-            outer.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Self.keySpacing),
-            outer.topAnchor.constraint(equalTo: topAnchor, constant: Self.keySpacing),
-            outer.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -Self.keySpacing),
-            numberRowsStack.heightAnchor.constraint(equalToConstant: Self.keyRowHeight * 3 + Self.keySpacing * 2),
-            bottomRowStack.heightAnchor.constraint(equalToConstant: Self.keyRowHeight)
+            outerStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.keySpacing),
+            outerStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Self.keySpacing),
+            outerStack.topAnchor.constraint(equalTo: topAnchor, constant: Self.keySpacing),
+            outerStack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -Self.keySpacing),
+            heightAnchor.constraint(equalToConstant: Self.keyRowHeight * 5 + Self.keySpacing * 6)
         ])
     }
 
@@ -262,12 +255,13 @@ final class OnboardingKeyboardMockView: UIView {
             for key in row {
                 rowStack.addArrangedSubview(makeKeyView(for: key, theme: theme))
             }
-            numberRowsStack.addArrangedSubview(rowStack)
+            outerStack.addArrangedSubview(rowStack)
         }
 
         for key in layout.bottomRow {
             bottomRowStack.addArrangedSubview(makeKeyView(for: key, theme: theme))
         }
+        outerStack.addArrangedSubview(bottomRowStack)
     }
 
     /// Replaces the pack row's key views and animates its height/opacity. Key views are created and
@@ -287,19 +281,21 @@ final class OnboardingKeyboardMockView: UIView {
             packRowStack.addArrangedSubview(makeKeyView(for: key, theme: theme))
         }
 
-        // Fade only — the slot's height is fixed (see buildLayout), so pack swaps never reflow
-        // the layout around the mock.
-        let targetAlpha: CGFloat = (keys?.isEmpty ?? true) ? 0 : 1
+        // Hiding/showing the pack row inside the animation block lets the fill-equally column
+        // redistribute the fixed height smoothly (ease-out, no bounce); Reduce Motion is instant.
+        let hidden = keys?.isEmpty ?? true
 
         guard animated, !UIAccessibility.isReduceMotionEnabled else {
-            packRowContainer.alpha = targetAlpha
+            packRowContainer.isHidden = hidden
+            packRowContainer.alpha = hidden ? 0 : 1
             return
         }
 
-        if targetAlpha == 1 { packRowContainer.alpha = 0 }
-        UIView.animate(withDuration: 0.28) {
-            self.packRowContainer.alpha = targetAlpha
-        }
+        UIView.animate(withDuration: 0.35, delay: 0, options: [.curveEaseOut], animations: {
+            self.packRowContainer.isHidden = hidden
+            self.packRowContainer.alpha = hidden ? 0 : 1
+            self.outerStack.layoutIfNeeded()
+        })
     }
 
     private func makeKeyView(for key: OnboardingMockLayout.Key, theme: KeyboardTheme) -> MockKeyView {
