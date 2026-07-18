@@ -73,30 +73,30 @@ final class SmokeTests: XCTestCase {
 
     /// Tapping a pack row expands its demo (keyboard mock + scenes) inside the list; tapping a
     /// second row swaps the expansion (accordion: at most one open); Continue always advances.
-    func testOnboardingPackAccordion_expandsAndContinuesToLook() throws {
+    func testOnboardingPackGridExpansion_expandsAndContinuesToLook() throws {
         let app = launchOnboarding()
         try tapOnboardingWowContinueOrSkip(app)
 
-        let financeRow = app.buttons["onboarding.packs.row.finance"]
-        XCTAssertTrue(financeRow.waitForExistence(timeout: 10), "PACKS accordion (finance row) never appeared")
+        let financeCard = app.buttons["onboarding.packs.card.finance"]
+        XCTAssertTrue(financeCard.waitForExistence(timeout: 10), "PACKS grid (finance card) never appeared")
         attachScreenshot(named: "onboarding-accordion-01-list")
-        financeRow.tap()
+        financeCard.tap()
 
         let financeBody = app.otherElements["onboarding.packs.body.finance"]
         XCTAssertTrue(financeBody.waitForExistence(timeout: 5),
-                      "Finance demo body never expanded after tapping its row")
+                      "Finance demo body never expanded after tapping its card")
         attachScreenshot(named: "onboarding-accordion-02-finance")
 
-        // Accordion invariant: expanding cooking collapses finance.
-        app.buttons["onboarding.packs.row.cooking"].tap()
+        // Single-panel invariant: expanding cooking collapses finance.
+        app.buttons["onboarding.packs.card.cooking"].tap()
         XCTAssertTrue(app.otherElements["onboarding.packs.body.cooking"].waitForExistence(timeout: 5),
                       "Cooking demo body never expanded")
-        XCTAssertFalse(financeBody.exists, "Finance body should collapse when another row expands")
+        XCTAssertFalse(financeBody.exists, "Finance body should collapse when another card expands")
         attachScreenshot(named: "onboarding-accordion-03-cooking")
 
         app.buttons["onboarding.packs.continue"].tap()
         XCTAssertTrue(app.buttons["onboarding.look.continue"].waitForExistence(timeout: 10),
-                      "Onboarding LOOK step never appeared after continuing from the accordion")
+                      "Onboarding LOOK step never appeared after continuing from the grid")
     }
 
     // MARK: - Onboarding: the Pro pages open, show pricing, and return

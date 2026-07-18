@@ -3,10 +3,12 @@
 //  NumPad
 //
 //  PACKS step of onboarding (rev 3, revised after the 2.0.1 device pass): a showcase, not a
-//  claim. Math is the universal free pack; the six à-la-carte packs are an ACCORDION — expanding
-//  a pack reveals the shared display-only keyboard mock wearing that pack's REAL row (the same
-//  OnboardingMockLayout data every onboarding keyboard renders from), 1-2 scenario scenes in the
-//  WELCOME montage's visual language, and a one-liner. At most one pack is expanded at a time.
+//  claim. Math is the universal free pack; the six à-la-carte packs are a 2-column CARD GRID —
+//  tapping a card inserts the demo panel directly BELOW that card's row (grid stays visible: the
+//  sibling card beside, later rows pushed down), showing the display-only keyboard mock wearing
+//  the pack's REAL row (OnboardingMockLayout data), 1-2 scenario scenes, one-liner, and price.
+//  At most one panel is open at a time (device-pass round 2: grid + downward expansion, not a
+//  row accordion).
 //  The ⭐ Pro row is tappable (owner note): an in-place two-page flow — full description, then a
 //  DIRECT purchase page (StoreManager, source="onboarding"), with an RC-gated timed-sale
 //  experiment (`OnboardingProSale`, off until the sale SKU exists in App Store Connect).
@@ -139,11 +141,14 @@ final class OnboardingPacksViewController: UIViewController {
     private let scrollView = UIScrollView()
     private var contentStack: UIStackView?
 
-    // Accordion state: at most one pack expanded; ONE shared keyboard mock migrates into the
-    // expanded row (a mock per row would cost 6x the view tree for something never visible twice).
-    private var accordionRows: [KeyboardType: PackAccordionRow] = [:]
+    // Grid state: the 2-column card grid, with ONE reusable expansion panel inserted after the
+    // tapped card's row — the demo grows DOWNWARD, so the neighboring card and the next rows stay
+    // visible around it (owner note, device-pass round 2).
+    private var cardsByPack: [KeyboardType: PackShowcaseCard] = [:]
+    private var gridRowStacks: [UIStackView] = []
+    private var gridStack: UIStackView?
+    private var expansionPanel: PackExpansionPanel?
     private var expandedPack: KeyboardType?
-    private let accordionMock = OnboardingKeyboardMockView()
 
     // Pro purchase state
     private var isPurchasing = false
@@ -230,11 +235,13 @@ final class OnboardingPacksViewController: UIViewController {
         UIView.animate(withDuration: 0.25) { stack.alpha = 1 }
     }
 
-    // MARK: Accordion list state
+    // MARK: Card grid state (demo expands downward beneath the tapped card's row)
 
     private func buildListStack() -> UIStackView {
         expandedPack = nil
-        accordionRows = [:]
+        cardsByPack = [:]
+        gridRowStacks = []
+        expansionPanel = PackExpansionPanel()
 
         let headlineLabel = UILabel()
         headlineLabel.text = NSLocalizedString("Math is built in. Meet the packs.", comment: "Onboarding PACKS step headline")
@@ -251,61 +258,127 @@ final class OnboardingPacksViewController: UIViewController {
         subtitleLabel.numberOfLines = 0
         subtitleLabel.adjustsFontForContentSizeCategory = true
 
-        let accordionStack = UIStackView()
-        accordionStack.axis = .vertical
-        accordionStack.spacing = 10
-        for showcase in showcases {
-            let price = Monetization.isLocked(pack: showcase.pack) ? packPriceText(for: showcase.pack) : nil
-            let row = PackAccordionRow(showcase: showcase, priceText: price)
-            row.onToggle = { [weak self] in self?.toggleRow(showcase.pack) }
-            accordionRows[showcase.pack] = row
-            accordionStack.addArrangedSubview(row)
+        // 2-column grid, one card per showcase; the expansion panel is inserted between rows on
+        // demand (see expandPanel), pushing later rows down instead of replacing the grid.
+        let grid = UIStackView()
+        grid.axis = .vertical
+        grid.spacing = 12
+        var index = 0
+        while index < showcases.count {
+            let row = UIStackView()
+            row.axis = .horizontal
+            row.spacing = 12
+            row.distribution = .fillEqually
+            for showcase in showcases[index..<min(index + 2, showcases.count)] {
+                let card = PackShowcaseCard(showcase: showcase)
+                card.addTarget(self, action: #selector(cardTapped(_:)), for: .touchUpInside)
+                cardsByPack[showcase.pack] = card
+                row.addArrangedSubview(card)
+            }
+            if row.arrangedSubviews.count < 2 { row.addArrangedSubview(UIView()) }
+            gridRowStacks.append(row)
+            grid.addArrangedSubview(row)
+            index += 2
         }
+        gridStack = grid
 
-        let stack = UIStackView(arrangedSubviews: [headlineLabel, subtitleLabel, accordionStack, buildProRow(), buildContinueButton()])
+        let stack = UIStackView(arrangedSubviews: [headlineLabel, subtitleLabel, grid, buildProRow(), buildContinueButton()])
         stack.axis = .vertical
         stack.spacing = 16
         stack.setCustomSpacing(20, after: subtitleLabel)
-        stack.setCustomSpacing(20, after: accordionStack)
+        stack.setCustomSpacing(20, after: grid)
         return stack
     }
 
-    /// Expands `pack` (collapsing any other), or collapses it when it was the expanded one.
-    private func toggleRow(_ pack: KeyboardType) {
+    @objc private func cardTapped(_ sender: PackShowcaseCard) {
+        let pack = sender.showcase.pack
         let animate = !UIAccessibility.isReduceMotionEnabled
 
         guard expandedPack != pack else {
-            expandedPack = nil
-            accordionRows[pack]?.setExpanded(false, animated: animate)
-            DispatchQueue.main.asyncAfter(deadline: .now() + (animate ? 0.45 : 0)) { [weak self] in
-                self?.updateCenteringInset()
+            collapsePanel(animated: animate)
+            return
+        }
+        expandedPack = pack
+        for (cardPack, card) in cardsByPack { card.setSelected(cardPack == pack) }
+        Analytics.logEvent(name: "onboarding_pack_demo_viewed", attributes: ["pack": pack.rawValue])
+        expandPanel(for: sender.showcase, animated: animate)
+    }
+
+    /// Inserts (or moves) the expansion panel directly after the tapped card's grid row and
+    /// animates it open downward — rows below slide down, the sibling card stays put beside.
+    private func expandPanel(for showcase: OnboardingPackShowcase, animated: Bool) {
+        guard let grid = gridStack, let panel = expansionPanel,
+              let index = showcases.firstIndex(of: showcase) else { return }
+        let row = gridRowStacks[index / 2]
+
+        panel.configure(showcase: showcase, priceText: priceLine(for: showcase.pack))
+
+        let reposition = {
+            panel.removeFromSuperview()
+            if let rowPosition = grid.arrangedSubviews.firstIndex(of: row) {
+                grid.insertArrangedSubview(panel, at: rowPosition + 1)
             }
+        }
+        let reveal = {
+            panel.isHidden = false
+            panel.alpha = 1
+            self.view.layoutIfNeeded()
+        }
+        let settle: () -> Void = { [weak self] in
+            guard let self = self, self.expandedPack == showcase.pack else { return }
+            self.updateCenteringInset()
+            if let stack = self.contentStack {
+                let frame = stack.convert(panel.frame, from: panel.superview)
+                self.scrollView.scrollRectToVisible(frame.insetBy(dx: 0, dy: -12), animated: animated)
+            }
+        }
+
+        guard animated else {
+            reposition()
+            reveal()
+            settle()
             return
         }
 
-        if let previous = expandedPack {
-            accordionRows[previous]?.setExpanded(false, animated: animate)
+        if panel.superview == nil {
+            reposition()
+            panel.isHidden = true
+            panel.alpha = 0
+            UIView.animate(withDuration: 0.4, delay: 0, usingSpringWithDamping: 0.85, initialSpringVelocity: 0.3, options: [], animations: reveal, completion: { _ in settle() })
+        } else {
+            // Moving between rows: fold the panel shut where it is, then open at the new row.
+            UIView.animate(withDuration: 0.2, animations: {
+                panel.isHidden = true
+                panel.alpha = 0
+                self.view.layoutIfNeeded()
+            }, completion: { _ in
+                reposition()
+                UIView.animate(withDuration: 0.35, delay: 0, usingSpringWithDamping: 0.85, initialSpringVelocity: 0.3, options: [], animations: reveal, completion: { _ in settle() })
+            })
         }
-        expandedPack = pack
-        guard let row = accordionRows[pack] else { return }
+    }
 
-        // The shared mock migrates into this row's body, showing the pack's REAL row (same
-        // OnboardingMockLayout data as every onboarding keyboard — the "keys" the owner asked
-        // the accordion to show).
-        accordionMock.setPack(pack)
-        row.installMock(accordionMock)
-        row.setExpanded(true, animated: animate)
-        Analytics.logEvent(name: "onboarding_pack_demo_viewed", attributes: ["pack": pack.rawValue])
+    private func collapsePanel(animated: Bool) {
+        expandedPack = nil
+        for card in cardsByPack.values { card.setSelected(false) }
+        guard let panel = expansionPanel, panel.superview != nil else { return }
 
-        // Bring the expanded body into view once its height has settled — after refreshing the
-        // centering inset, which the content-size change alone doesn't recompute.
-        DispatchQueue.main.asyncAfter(deadline: .now() + (animate ? 0.35 : 0)) { [weak self] in
-            guard let self = self, self.expandedPack == pack, let stack = self.contentStack else { return }
+        let finish = { [weak self] in
+            panel.removeFromSuperview()
+            self?.updateCenteringInset()
+        }
+        guard animated else { return finish() }
+        UIView.animate(withDuration: 0.25, animations: {
+            panel.isHidden = true
+            panel.alpha = 0
             self.view.layoutIfNeeded()
-            self.updateCenteringInset()
-            let frame = stack.convert(row.frame, from: row.superview)
-            self.scrollView.scrollRectToVisible(frame.insetBy(dx: 0, dy: -12), animated: animate)
-        }
+        }, completion: { _ in finish() })
+    }
+
+    /// "$1.99 · or included with Pro" — the demo panel's price line (omitted once entitled).
+    private func priceLine(for pack: KeyboardType) -> String? {
+        guard Monetization.isLocked(pack: pack) else { return nil }
+        return String(format: NSLocalizedString("%@ · or included with Pro", comment: "Onboarding PACKS demo price line; placeholder is the pack's localized price"), packPriceText(for: pack))
     }
 
     /// The ⭐ Pro row — now tappable (owner note, 2.0.1 pass): opens the two-page Pro flow
@@ -670,76 +743,118 @@ final class OnboardingPacksViewController: UIViewController {
     @objc private func continueTapped() { onContinue?() }
 }
 
-// MARK: - Accordion row
+// MARK: - Grid card + expansion panel
 
-/// One accordion entry: a tappable header (emoji · name · price · chevron) over a collapsible
-/// body (the shared keyboard mock showing the pack's real row, then the example scenes and the
-/// one-liner). The controller enforces "at most one expanded" and owns the shared mock.
-private final class PackAccordionRow: UIView {
-    var onToggle: (() -> Void)?
+/// A pack card in the showcase grid: emoji, name, "See it ▸" hint, with a selection ring while
+/// its demo panel is expanded below.
+private final class PackShowcaseCard: UIControl {
+    let showcase: OnboardingPackShowcase
 
-    private let showcase: OnboardingPackShowcase
-    private let chevronView = UIImageView(image: UIImage(systemName: "chevron.down"))
-    private let headerControl = OnboardingRowControl()
-    private let bodyStack = UIStackView()
-    private let mockSlot = UIStackView()
-    private(set) var isExpanded = false
-
-    init(showcase: OnboardingPackShowcase, priceText: String?) {
+    init(showcase: OnboardingPackShowcase) {
         self.showcase = showcase
         super.init(frame: .zero)
-        backgroundColor = .secondarySystemBackground
-        layer.cornerRadius = 14
 
         let emojiLabel = UILabel()
         emojiLabel.text = showcase.emoji
-        emojiLabel.font = .systemFont(ofSize: 24)
-        emojiLabel.setContentHuggingPriority(.required, for: .horizontal)
+        emojiLabel.font = .systemFont(ofSize: 30)
+        emojiLabel.textAlignment = .center
         emojiLabel.isAccessibilityElement = false
 
         let nameLabel = UILabel()
         nameLabel.text = showcase.pack.name
-        nameLabel.font = .preferredFont(for: .body, weight: .semibold)
+        nameLabel.font = .preferredFont(forTextStyle: .subheadline)
+        nameLabel.textAlignment = .center
         nameLabel.numberOfLines = 0
         nameLabel.adjustsFontForContentSizeCategory = true
         nameLabel.isAccessibilityElement = false
 
-        let priceLabel = UILabel()
-        priceLabel.text = priceText
-        priceLabel.font = .preferredFont(forTextStyle: .subheadline)
-        priceLabel.textColor = .secondaryLabel
-        priceLabel.setContentHuggingPriority(.required, for: .horizontal)
-        priceLabel.isHidden = priceText == nil
-        priceLabel.isAccessibilityElement = false
+        let hintLabel = UILabel()
+        hintLabel.text = NSLocalizedString("See it ▸", comment: "Onboarding PACKS grid card hint that tapping shows the pack in action")
+        hintLabel.font = .preferredFont(for: .caption2, weight: .bold)
+        hintLabel.textColor = .primary
+        hintLabel.textAlignment = .center
+        hintLabel.isAccessibilityElement = false
 
-        chevronView.tintColor = .tertiaryLabel
-        chevronView.contentMode = .scaleAspectFit
-        chevronView.setContentHuggingPriority(.required, for: .horizontal)
-        chevronView.isAccessibilityElement = false
+        let stack = UIStackView(arrangedSubviews: [emojiLabel, nameLabel, hintLabel])
+        stack.axis = .vertical
+        stack.spacing = 3
+        stack.alignment = .center
+        stack.isUserInteractionEnabled = false
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
 
-        let headerRow = UIStackView(arrangedSubviews: [emojiLabel, nameLabel, priceLabel, chevronView])
-        headerRow.axis = .horizontal
-        headerRow.spacing = 10
-        headerRow.alignment = .center
-        headerRow.isLayoutMarginsRelativeArrangement = true
-        headerRow.layoutMargins = UIEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
-        headerRow.isUserInteractionEnabled = false
-        headerRow.translatesAutoresizingMaskIntoConstraints = false
-        headerControl.addSubview(headerRow)
-        headerControl.translatesAutoresizingMaskIntoConstraints = false
-        headerControl.addTarget(self, action: #selector(headerTapped), for: .touchUpInside)
+        backgroundColor = .secondarySystemBackground
+        layer.cornerRadius = 14
+        layer.borderWidth = 1.5
+        layer.borderColor = UIColor.separator.cgColor
 
-        // Body: mock slot on top (the controller's shared mock lands here on expand), then the
-        // scenes, then the one-liner — hidden until expanded.
-        mockSlot.axis = .vertical
-        bodyStack.axis = .vertical
-        bodyStack.spacing = 10
-        bodyStack.isLayoutMarginsRelativeArrangement = true
-        bodyStack.layoutMargins = UIEdgeInsets(top: 0, left: 12, bottom: 12, right: 12)
-        bodyStack.addArrangedSubview(mockSlot)
+        translatesAutoresizingMaskIntoConstraints = false
+        heightAnchor.constraint(equalToConstant: 92).isActive = true
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
+            stack.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 8),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -8)
+        ])
+
+        isAccessibilityElement = true
+        accessibilityIdentifier = "onboarding.packs.card.\(showcase.pack.rawValue)"
+        accessibilityLabel = showcase.pack.name
+        accessibilityHint = NSLocalizedString("Shows the pack in action below.", comment: "Accessibility hint for a pack card in the onboarding packs grid")
+        accessibilityTraits = .button
+
+        addTarget(self, action: #selector(touchDown), for: .touchDown)
+        addTarget(self, action: #selector(touchUp), for: [.touchUpInside, .touchDragExit, .touchCancel])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func setSelected(_ selected: Bool) {
+        layer.borderColor = selected ? UIColor.primary.cgColor : UIColor.separator.cgColor
+        layer.borderWidth = selected ? 3 : 1.5
+        accessibilityTraits = selected ? [.button, .selected] : .button
+    }
+
+    @objc private func touchDown() { alpha = 0.7 }
+    @objc private func touchUp() { alpha = 1 }
+}
+
+/// The single reusable demo panel inserted after a tapped card's grid row: the display-only
+/// keyboard mock wearing that pack's real row, the example scenes, the one-liner, and the price.
+private final class PackExpansionPanel: UIView {
+    private let mock = OnboardingKeyboardMockView()
+    private let stack = UIStackView()
+
+    init() {
+        super.init(frame: .zero)
+        backgroundColor = .secondarySystemBackground
+        layer.cornerRadius = 14
+
+        stack.axis = .vertical
+        stack.spacing = 10
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            stack.topAnchor.constraint(equalTo: topAnchor, constant: 12),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -12)
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    /// Rebuilds the panel's content for `showcase` — mock row, scenes, tagline, price line.
+    func configure(showcase: OnboardingPackShowcase, priceText: String?) {
+        accessibilityIdentifier = "onboarding.packs.body.\(showcase.pack.rawValue)"
+        stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+
+        mock.setPack(showcase.pack)
+        stack.addArrangedSubview(mock)
         for scene in showcase.scenes {
-            bodyStack.addArrangedSubview(SceneCardView(scene: scene))
+            stack.addArrangedSubview(SceneCardView(scene: scene))
         }
+
         let taglineLabel = UILabel()
         taglineLabel.text = showcase.tagline
         taglineLabel.font = .preferredFont(forTextStyle: .footnote)
@@ -747,78 +862,17 @@ private final class PackAccordionRow: UIView {
         taglineLabel.textAlignment = .center
         taglineLabel.numberOfLines = 0
         taglineLabel.adjustsFontForContentSizeCategory = true
-        bodyStack.addArrangedSubview(taglineLabel)
-        bodyStack.isHidden = true
-        bodyStack.alpha = 0
-        bodyStack.accessibilityIdentifier = "onboarding.packs.body.\(showcase.pack.rawValue)"
+        stack.addArrangedSubview(taglineLabel)
 
-        let column = UIStackView(arrangedSubviews: [headerControl, bodyStack])
-        column.axis = .vertical
-        column.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(column)
-        NSLayoutConstraint.activate([
-            headerRow.leadingAnchor.constraint(equalTo: headerControl.leadingAnchor),
-            headerRow.trailingAnchor.constraint(equalTo: headerControl.trailingAnchor),
-            headerRow.topAnchor.constraint(equalTo: headerControl.topAnchor),
-            headerRow.bottomAnchor.constraint(equalTo: headerControl.bottomAnchor),
-            column.leadingAnchor.constraint(equalTo: leadingAnchor),
-            column.trailingAnchor.constraint(equalTo: trailingAnchor),
-            column.topAnchor.constraint(equalTo: topAnchor),
-            column.bottomAnchor.constraint(equalTo: bottomAnchor)
-        ])
-
-        headerControl.isAccessibilityElement = true
-        headerControl.accessibilityIdentifier = "onboarding.packs.row.\(showcase.pack.rawValue)"
-        refreshHeaderAccessibility(priceText: priceText)
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    /// Adopts the controller's shared keyboard mock into this row's body.
-    func installMock(_ mock: OnboardingKeyboardMockView) {
-        mock.removeFromSuperview()
-        mock.translatesAutoresizingMaskIntoConstraints = false
-        mockSlot.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        mockSlot.addArrangedSubview(mock)
-    }
-
-    func setExpanded(_ expanded: Bool, animated: Bool) {
-        guard expanded != isExpanded else { return }
-        isExpanded = expanded
-
-        let apply = {
-            self.bodyStack.isHidden = !expanded
-            self.bodyStack.alpha = expanded ? 1 : 0
-            self.chevronView.transform = expanded ? CGAffineTransform(rotationAngle: .pi) : .identity
-        }
-        refreshHeaderAccessibility(priceText: nil)
-
-        guard animated else {
-            apply()
-            return
-        }
-        // The isHidden toggle inside the animation block is the same stack-reveal spring the
-        // finish build-up's stage 2 uses — siblings ease around the growing/shrinking body.
-        UIView.animate(withDuration: 0.4, delay: 0, usingSpringWithDamping: 0.85, initialSpringVelocity: 0.3, options: [], animations: {
-            apply()
-            self.superview?.superview?.layoutIfNeeded()
-        })
-    }
-
-    private func refreshHeaderAccessibility(priceText: String?) {
-        var label = showcase.pack.name
         if let priceText = priceText {
-            label += ", " + priceText
+            let priceLabel = UILabel()
+            priceLabel.text = priceText
+            priceLabel.font = .preferredFont(for: .footnote, weight: .semibold)
+            priceLabel.textColor = .secondaryLabel
+            priceLabel.textAlignment = .center
+            priceLabel.adjustsFontForContentSizeCategory = true
+            stack.addArrangedSubview(priceLabel)
         }
-        headerControl.accessibilityLabel = label
-        headerControl.accessibilityHint = isExpanded
-            ? NSLocalizedString("Collapses the pack demo.", comment: "Accessibility hint for an expanded onboarding pack accordion row")
-            : NSLocalizedString("Shows the pack's keys and examples.", comment: "Accessibility hint for a collapsed onboarding pack accordion row")
-        headerControl.accessibilityTraits = .button
-    }
-
-    @objc private func headerTapped() {
-        onToggle?()
     }
 }
 
