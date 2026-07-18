@@ -348,7 +348,13 @@ final class OnboardingPacksViewController: UIViewController {
             reposition()
             panel.isHidden = true
             panel.alpha = 0
+            // Commit the CLOSED state before animating: a freshly inserted view's first layout
+            // pass is never animated, so without this the panel (and the row shift beneath it)
+            // snapped straight to the final frame — the "no animation" report from the device.
+            view.layoutIfNeeded()
+            panel.prepareContentForStagger()
             UIView.animate(withDuration: 0.45, delay: 0, usingSpringWithDamping: 0.9, initialSpringVelocity: 0.2, options: [.curveEaseOut], animations: reveal, completion: { _ in settle() })
+            panel.playContentStagger()
         } else {
             // Moving between rows: fold the panel shut where it is, then open at the new row.
             UIView.animate(withDuration: 0.2, animations: {
@@ -357,7 +363,10 @@ final class OnboardingPacksViewController: UIViewController {
                 self.view.layoutIfNeeded()
             }, completion: { _ in
                 reposition()
+                self.view.layoutIfNeeded() // commit the folded state at the new position first
+                panel.prepareContentForStagger()
                 UIView.animate(withDuration: 0.4, delay: 0, usingSpringWithDamping: 0.9, initialSpringVelocity: 0.2, options: [.curveEaseOut], animations: reveal, completion: { _ in settle() })
+                panel.playContentStagger()
             })
         }
     }
@@ -372,7 +381,8 @@ final class OnboardingPacksViewController: UIViewController {
             self?.updateCenteringInset()
         }
         guard animated else { return finish() }
-        UIView.animate(withDuration: 0.25, animations: {
+        view.layoutIfNeeded() // commit the open state so the fold has a real "before" to animate from
+        UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseOut], animations: {
             panel.isHidden = true
             panel.alpha = 0
             self.view.layoutIfNeeded()
@@ -847,6 +857,25 @@ private final class PackExpansionPanel: UIView {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    /// Fade+rise stagger for the panel's rows once the frame animation starts — capped well
+    /// under 300ms total (impeccable register: sibling stagger is legitimate, uniform reflex
+    /// is not; the frame move is the hero, this is the settle).
+    func prepareContentForStagger() {
+        for view in stack.arrangedSubviews {
+            view.alpha = 0
+            view.transform = CGAffineTransform(translationX: 0, y: 8)
+        }
+    }
+
+    func playContentStagger() {
+        for (index, view) in stack.arrangedSubviews.enumerated() {
+            UIView.animate(withDuration: 0.25, delay: 0.08 + Double(index) * 0.04, options: [.curveEaseOut], animations: {
+                view.alpha = 1
+                view.transform = .identity
+            })
+        }
+    }
 
     /// Rebuilds the panel's content for `showcase` — mock row, scenes, tagline, price line.
     func configure(showcase: OnboardingPackShowcase, priceText: String?) {
