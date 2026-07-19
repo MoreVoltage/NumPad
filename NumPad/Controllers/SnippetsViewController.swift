@@ -23,19 +23,21 @@ class SnippetsViewController: TableViewController {
     // MARK: - Editor presentation
 
     @objc private func presentNewSnippet() {
-        presentEditor(editing: nil, originalIndex: nil)
+        presentEditor(editing: nil)
     }
 
-    /// Presents the snippet editor. When `originalIndex` is non-nil we are editing the snippet at
-    /// that row: on save we remove the original first, then add the edited copy, so an edit never
-    /// leaves a duplicate (works whether or not the title changed).
-    private func presentEditor(editing snippet: Snippet?, originalIndex: Int?) {
+    /// Presents the snippet editor. When `snippet` is non-nil we are editing it: on save the
+    /// manager replaces it by value (never by a captured row index — the list can change under an
+    /// open editor via iCloud pull or a keyboard-side save, and a stale index would delete the
+    /// wrong snippet).
+    private func presentEditor(editing snippet: Snippet?) {
         let editor = SnippetEditorViewController(editing: snippet) { [weak self] edited in
             guard let self = self else { return }
-            if let index = originalIndex {
-                SnippetsManager.shared.remove(at: index)
+            if let original = snippet {
+                SnippetsManager.shared.replace(original, with: edited)
+            } else {
+                SnippetsManager.shared.add(edited)
             }
-            SnippetsManager.shared.add(edited)
             self.tableView.reloadData()
         }
         present(editor.wrappedForPresentation(), animated: true)
@@ -94,6 +96,6 @@ extension SnippetsViewController {
         tableView.deselectRow(at: indexPath, animated: true)
         let snippets = SnippetsManager.shared.snippets
         guard snippets.indices.contains(indexPath.row) else { return }
-        presentEditor(editing: snippets[indexPath.row], originalIndex: indexPath.row)
+        presentEditor(editing: snippets[indexPath.row])
     }
 }

@@ -116,13 +116,33 @@ final class CustomKeyboardEditorModelTests: XCTestCase {
         XCTAssertNil(model.nextCell(after: Cell(section: .column1, index: 2)))  // at capacity
     }
 
-    func testPersistSavesWhenHasKeysAndClearsWhenEmpty() {
+    func testPersistKeepsEmptyConfigSoDeletionsDoNotResurrect() {
         let (model, _) = makeModel(pack: [], slots: [])
         XCTAssertNil(CustomKeyboardStore(defaults: defaults).load())  // init does not persist
         model.appendKey("a", to: .column1)
         XCTAssertEqual(CustomKeyboardStore(defaults: defaults).load()?.column1, ["a"])
         model.removeKey(at: Cell(section: .column1, index: 0))
-        XCTAssertNil(CustomKeyboardStore(defaults: defaults).load())  // empty config clears storage
+        // Regression: clearing storage here made the next editor open re-seed from the Custom
+        // Pack / right-side slots, resurrecting keys the user deliberately deleted. The emptied
+        // config stays persisted (the keyboard's hasAnyKeys gate still renders the normal layout).
+        let stored = CustomKeyboardStore(defaults: defaults).load()
+        XCTAssertNotNil(stored)
+        XCTAssertEqual(stored?.hasAnyKeys, false)
+        // A fresh editor over the same store must show the emptied state, not the seed.
+        let (reopened, _) = makeModel(pack: ["should", "not", "seed"], slots: [",", ".", CustomKeys.spaceToken])
+        XCTAssertEqual(reopened.config.hasAnyKeys, false)
+    }
+
+    func testTypingOverATokenSlotReplacesTheTokenInsteadOfTruncatingIt() {
+        // Regression: a secure field that appends rather than clears delivers "{space}5" — the
+        // old sanitize length-capped that to the literal garbage key "{spa".
+        let (model, _) = makeModel(slots: [])
+        model.setEnabled(.column1, true)
+        model.setKey(CustomKeys.spaceToken + "5", at: Cell(section: .column1, index: 0))
+        XCTAssertEqual(model.key(at: Cell(section: .column1, index: 0)), "5")
+        // A bare token still passes through verbatim.
+        model.setKey(CustomKeys.spaceToken, at: Cell(section: .column1, index: 1))
+        XCTAssertEqual(model.key(at: Cell(section: .column1, index: 1)), CustomKeys.spaceToken)
     }
 
     // MARK: moveKey (drag-and-drop reorder, Option B)

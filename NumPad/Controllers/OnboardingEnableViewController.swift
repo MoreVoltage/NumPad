@@ -271,8 +271,14 @@ final class OnboardingEnableViewController: UIViewController {
     }
 
     @objc private func openSettingsTapped() {
-        awaitingSettingsReturn = true
-        URL.keyboard.map { UIApplication.shared.open($0) }
+        guard let url = URL.keyboard else { return }
+        // Flag only when the open actually happens — a failed open with the flag set would make
+        // the next didBecomeActive (e.g. dismissing Notification Center) count as a "returned
+        // from Settings unenabled" attempt, escalating the ladder spuriously.
+        UIApplication.shared.open(url) { [weak self] success in
+            guard success else { return }
+            self?.awaitingSettingsReturn = true
+        }
         Analytics.logEvent(name: "settings")
     }
 

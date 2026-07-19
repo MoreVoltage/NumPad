@@ -207,7 +207,7 @@ final class OnboardingLookViewController: UIViewController {
 
     private func buildHighContrastToggleRow() -> UIView {
         let label = UILabel()
-        label.text = NSLocalizedString("High-contrast pack row", comment: "Onboarding LOOK step toggle label for accent-tinted pack row keys")
+        label.text = NSLocalizedString("Bolder top row", comment: "Onboarding LOOK step toggle label for accent-tinted pack row keys")
         label.font = .preferredFont(forTextStyle: .body)
         label.numberOfLines = 0
 

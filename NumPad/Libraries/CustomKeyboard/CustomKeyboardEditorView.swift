@@ -66,7 +66,10 @@ struct CustomKeyboardEditorView: View {
             }
         }
         .overlay(alignment: .top) { toastOverlay }
-        .onAppear { refreshFlags() }
+        .onAppear {
+            refreshFlags()
+            presentFirstOpenHandednessHintIfNeeded()
+        }
         .onChange(of: scenePhase) { phase in
             if phase == .active { refreshFlags() }
         }
@@ -112,9 +115,28 @@ struct CustomKeyboardEditorView: View {
     }
 
     /// Shows the toast for `handedness`, announces it to VoiceOver, and auto-dismisses after 3s.
-    /// Cancels any prior pending dismissal so rapid re-toggles don't cut each other off early.
     private func presentHandednessToast(_ handedness: Handedness) {
-        let message = handedness.toastMessage
+        presentToast(handedness.toastMessage)
+    }
+
+    /// One-shot on the first entitled open: the handedness control is a bare nav-bar icon, and
+    /// without this the toast only ever explains it AFTER a toggle — discoverability came too
+    /// late (UX review 2026-07-17, #6). Slightly delayed so it doesn't fight the push transition.
+    @UserDefault(key: Constants.customKeyboardHandednessHintShown.rawValue, defaultValue: false, userDefaults: .group)
+    private static var handednessHintShown: Bool
+
+    private func presentFirstOpenHandednessHintIfNeeded() {
+        guard entitled, !Self.handednessHintShown else { return }
+        Self.handednessHintShown = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            presentToast(NSLocalizedString("Tip: the hand button up top moves your columns to the other side.", comment: "One-time hint on first custom-keyboard editor open explaining the nav-bar handedness button"), duration: 4)
+        }
+    }
+
+    /// Shows `message` as the top toast, announces it to VoiceOver, and auto-dismisses after
+    /// `duration`. Cancels any prior pending dismissal so back-to-back toasts don't cut each
+    /// other off early.
+    private func presentToast(_ message: String, duration: TimeInterval = 3) {
         withAnimation(.easeInOut(duration: 0.25)) { toastMessage = message }
         UIAccessibility.post(notification: .announcement, argument: message)
         toastDismissWorkItem?.cancel()
@@ -122,7 +144,7 @@ struct CustomKeyboardEditorView: View {
             withAnimation(.easeInOut(duration: 0.25)) { toastMessage = nil }
         }
         toastDismissWorkItem = workItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: workItem)
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: workItem)
     }
 
     // MARK: Key Library (ready-made draggable key chips)

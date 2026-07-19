@@ -104,6 +104,11 @@ final class StoreManager {
         } catch {
             // Leave products empty; the Store screen shows placeholder pricing
             // and the next loadProducts() call can retry.
+            let nsError = error as NSError
+            Analytics.logEvent(name: "products_load_failed", attributes: [
+                "error_domain": nsError.domain,
+                "error_code": nsError.code
+            ])
         }
     }
 
@@ -190,7 +195,7 @@ final class StoreManager {
             guard let transaction = try? checkVerified(result) else { continue }
             guard transaction.revocationDate == nil else { continue }
             let pid = transaction.productID
-            if pid == ProductID.proLifetime || pid == ProductID.proEarlyBird {
+            if ProductCatalog.proProductIDs.contains(pid) {
                 ownsPro = true
             } else if packIDs.contains(pid) {
                 ownedPacks.insert(pid)
@@ -199,12 +204,18 @@ final class StoreManager {
         if allowDowngrade {
             Monetization.isProPurchased = ownsPro
             Monetization.ownedPackProductIDs = ownedPacks
+            Monetization.isFinancePackPurchased = Monetization.ownedPackProductIDs.contains(ProductID.financePack)
         } else {
-            // Cold launch: only ever raise entitlements (currentEntitlements can be transiently empty).
+            // Cold launch: only ever raise entitlements (currentEntitlements can be transiently
+            // empty). The legacy Finance bool is raise-only here too — it can be the *only* record
+            // of a 1.x purchase until a successful StoreKit walk migrates it into the set, and
+            // clearing it on a transiently-empty walk would re-lock a paid user.
             if ownsPro { Monetization.isProPurchased = true }
             Monetization.ownedPackProductIDs.formUnion(ownedPacks)
+            if Monetization.ownedPackProductIDs.contains(ProductID.financePack) {
+                Monetization.isFinancePackPurchased = true
+            }
         }
-        Monetization.isFinancePackPurchased = Monetization.ownedPackProductIDs.contains(ProductID.financePack)
         persistAndNotify()
     }
 
@@ -332,7 +343,7 @@ final class StoreManager {
     }
 
     private func applyEntitlement(for productID: String, revoked: Bool) {
-        if productID == ProductID.proLifetime || productID == ProductID.proEarlyBird || productID == ProductCatalog.proSale {
+        if ProductCatalog.proProductIDs.contains(productID) {
             Monetization.isProPurchased = !revoked
             if !revoked { EarlyBird.cancelReminders() } // they bought Pro — stop nudging
         } else if Set(ProductCatalog.allPackProductIDs).contains(productID) {

@@ -160,14 +160,18 @@ class ClipboardHistoryView: UIView, UITableViewDataSource, UITableViewDelegate, 
         let pinTitle = isPinned
             ? NSLocalizedString("Unpin", comment: "Swipe action to unpin a clipboard entry")
             : NSLocalizedString("Pin", comment: "Swipe action to pin a clipboard entry")
+        // Mutate by text, not by the captured row index: rows can shift while the overlay is open
+        // (an unpinned entry crossing the 1-hour TTL disappears from the manager's fresh ordering),
+        // and a stale index would pin/delete the neighboring entry.
+        let text = items[indexPath.row].text
         let pin = UIContextualAction(style: .normal, title: pinTitle) { [weak self] _, _, done in
-            ClipboardHistoryManager.shared.togglePin(at: indexPath.row)
+            ClipboardHistoryManager.shared.togglePin(text: text)
             self?.reloadData()
             done(true)
         }
         pin.backgroundColor = .systemBlue
         let delete = UIContextualAction(style: .destructive, title: NSLocalizedString("Delete", comment: "Swipe action to delete a clipboard entry")) { [weak self] _, _, done in
-            ClipboardHistoryManager.shared.remove(at: indexPath.row)
+            ClipboardHistoryManager.shared.remove(text: text)
             self?.reloadData()
             done(true)
         }

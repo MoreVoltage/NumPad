@@ -28,6 +28,11 @@ class StackView: UIView {
         let spacing: CGFloat = KeyMetrics.spacing(roundedCorners: roundedCorners, grid: grid)
         verticalStackView.spacing = spacing
         let isCustom = customHasTopRow != nil
+        // KeyboardViewController.makeItems reverses each row under RTL (to counteract
+        // UIStackView's automatic leading/trailing flip), which moves the narrow edge key
+        // (slot/return) from the END of the array to index 0 — the edge-cell pick below must
+        // follow it, or the digits get the narrow width instead.
+        let isRTL = effectiveUserInterfaceLayoutDirection == .rightToLeft
         for (row, rowItems) in items.enumerated() {
             let outerStackView = UIStackView(axis: .horizontal, distribution: .fill, spacing: spacing)
             let innerStackView = UIStackView(axis: .horizontal, distribution: .fillEqually, spacing: spacing)
@@ -109,10 +114,16 @@ class StackView: UIView {
                     tip.layoutIfNeeded()
                 }
                 block(position, item, cell)
-                if !isCustom, items.count - row < 5, column == rowItems.count - 1 {
+                if !isCustom, items.count - row < 5, column == (isRTL ? 0 : rowItems.count - 1) {
                     // Legacy layout: the right-edge column (slots / return) renders narrower.
+                    // Under RTL the edge cell must sit at arranged index 0 (leading = right side)
+                    // so it still renders on the visual right, matching the LTR layout.
                     cell.width = KeyMetrics.sideColumnWidth(for: width)
-                    outerStackView.addArrangedSubview(cell)
+                    if isRTL {
+                        outerStackView.insertArrangedSubview(cell, at: 0)
+                    } else {
+                        outerStackView.addArrangedSubview(cell)
+                    }
                 } else {
                     // Custom layout renders every cell in a uniform fill-equally row.
                     innerStackView.addArrangedSubview(cell)

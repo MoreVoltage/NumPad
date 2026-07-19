@@ -70,7 +70,7 @@ struct OnboardingPackShowcase: Equatable {
                 Scene(context: NSLocalizedString("🧾 Invoicing", comment: "Onboarding PACKS Finance demo scene 1 context"),
                       sample: "Total: €1,240.50 (+8.1%)"),
                 Scene(context: NSLocalizedString("💬 Splitting the bill", comment: "Onboarding PACKS Finance demo scene 2 context"),
-                      sample: "$86 ÷ 4 = 21.5 each")
+                      sample: "$86 ÷ 4 = $21.50 each")
             ]
             tagline = NSLocalizedString("Every currency symbol, one tap from the numbers.", comment: "Onboarding PACKS Finance demo one-liner")
         case .symbols:
@@ -149,6 +149,9 @@ final class OnboardingPacksViewController: UIViewController {
     private var gridStack: UIStackView?
     private var expansionPanel: PackExpansionPanel?
     private var expandedPack: KeyboardType?
+    /// Latched the first time any demo panel opens; the cards' "See it ▸" hints retire for the
+    /// rest of the step (survives list-state rebuilds, resets per onboarding run).
+    private var hasOpenedAnyDemo = false
 
     // Pro purchase state
     private var isPurchasing = false
@@ -207,9 +210,18 @@ final class OnboardingPacksViewController: UIViewController {
         swapContent(to: buildProDescriptionStack(), animated: animated)
     }
 
-    private func showProPurchase(animated: Bool) {
-        Analytics.logEvent(name: "onboarding_pro_page_viewed", attributes: ["page": "pricing"])
-        swapContent(to: buildProPurchaseStack(), animated: animated)
+    /// `logView: false` for re-renders of a page the user is already on (post-purchase success
+    /// state, the countdown's expiry re-render) — logging those would inflate page-view counts.
+    private func showProPurchase(animated: Bool, logView: Bool = true) {
+        if logView {
+            Analytics.logEvent(name: "onboarding_pro_page_viewed", attributes: ["page": "pricing"])
+        }
+        let stack = buildProPurchaseStack()
+        swapContent(to: stack, animated: animated)
+        // Start the countdown AFTER the swap: swapContent invalidates any running sale timer, so
+        // starting it inside buildProPurchaseStack (evaluated before swapContent's first statement)
+        // would kill the just-created timer and freeze the countdown at its initial value.
+        if saleCountdownLabel != nil { startSaleTimer() }
     }
 
     private func swapContent(to stack: UIStackView, animated: Bool) {
@@ -272,6 +284,9 @@ final class OnboardingPacksViewController: UIViewController {
             for showcase in showcases[index..<min(index + 2, showcases.count)] {
                 let card = PackShowcaseCard(showcase: showcase)
                 card.addTarget(self, action: #selector(cardTapped(_:)), for: .touchUpInside)
+                // Cards are rebuilt on every state swap (e.g. returning from the Pro pages) —
+                // keep the learned no-hint state instead of resurrecting "See it ▸".
+                card.setHintHidden(hasOpenedAnyDemo, animated: false)
                 cardsByPack[showcase.pack] = card
                 row.addArrangedSubview(card)
             }
@@ -299,6 +314,11 @@ final class OnboardingPacksViewController: UIViewController {
         }
         expandedPack = pack
         for (cardPack, card) in cardsByPack { card.setSelected(cardPack == pack) }
+        // First demo opened → the tap affordance is learned; retire the hints everywhere.
+        if !hasOpenedAnyDemo {
+            hasOpenedAnyDemo = true
+            for card in cardsByPack.values { card.setHintHidden(true, animated: true) }
+        }
         Analytics.logEvent(name: "onboarding_pack_demo_viewed", attributes: ["pack": pack.rawValue])
         expandPanel(for: sender.showcase, animated: true)
     }
@@ -326,14 +346,14 @@ final class OnboardingPacksViewController: UIViewController {
         let settle: () -> Void = { [weak self] in
             guard let self = self, self.expandedPack == showcase.pack else { return }
             self.updateCenteringInset()
-            if let stack = self.contentStack {
-                // Reveal the panel AND ~52pt beyond its bottom — the next card row peeks below,
-                // signalling there's more to scroll (owner note, round 3).
-                var frame = stack.convert(panel.frame, from: panel.superview)
-                frame.size.height += 52
-                frame.origin.y -= 8
-                self.scrollView.scrollRectToVisible(frame, animated: animated)
-            }
+            // Reveal the panel AND ~52pt beyond its bottom — the next card row peeks below,
+            // signalling there's more to scroll (owner note, round 3). Convert into the scroll
+            // view's own coordinate space — scrollRectToVisible expects content coordinates,
+            // not the content stack's (which sits at a (20, 8) offset inside it).
+            var frame = self.scrollView.convert(panel.bounds, from: panel)
+            frame.size.height += 52
+            frame.origin.y -= 8
+            self.scrollView.scrollRectToVisible(frame, animated: animated)
         }
 
         if UIAccessibility.isReduceMotionEnabled || !animated {
@@ -364,7 +384,11 @@ final class OnboardingPacksViewController: UIViewController {
                 panel.isHidden = true
                 panel.alpha = 0
                 self.view.layoutIfNeeded()
-            }, completion: { _ in
+            }, completion: { [weak self] _ in
+                // Re-check on completion: a rapid third tap mid-fold means a NEWER fold+reveal is
+                // in flight for a different card — a stale completion repositioning the panel now
+                // would re-open it under the wrong row (configured for this older showcase).
+                guard let self = self, self.expandedPack == showcase.pack else { return }
                 reposition()
                 self.view.layoutIfNeeded() // commit the folded state at the new position first
                 panel.prepareContentForStagger()
@@ -380,8 +404,11 @@ final class OnboardingPacksViewController: UIViewController {
         guard let panel = expansionPanel, panel.superview != nil else { return }
 
         let finish = { [weak self] in
+            // A tap during the fold can have re-expanded the panel (expandPanel re-inserts it);
+            // this stale collapse completion must not yank it out from under the new reveal.
+            guard let self = self, self.expandedPack == nil else { return }
             panel.removeFromSuperview()
-            self?.updateCenteringInset()
+            self.updateCenteringInset()
         }
         if UIAccessibility.isReduceMotionEnabled || !animated {
             UIView.animate(withDuration: 0.15, animations: { panel.alpha = 0 }, completion: { _ in finish() })
@@ -533,6 +560,9 @@ final class OnboardingPacksViewController: UIViewController {
     // MARK: Pro page 2 — direct purchase (+ timed-sale experiment)
 
     private func buildProPurchaseStack() -> UIStackView {
+        // Reset before build: only the active-sale branch below re-assigns it, so a re-render at
+        // the regular/entitled state can't leave a stale label reference keeping the timer alive.
+        saleCountdownLabel = nil
         let headlineLabel = UILabel()
         headlineLabel.font = .preferredFont(for: .title1, weight: .bold)
         headlineLabel.textAlignment = .center
@@ -554,7 +584,7 @@ final class OnboardingPacksViewController: UIViewController {
             headlineLabel.text = NSLocalizedString("Get NumPad Pro", comment: "Onboarding Pro purchase page headline")
 
             let sale = currentSaleState()
-            let regularPrice = StoreManager.shared.proProduct?.displayPrice ?? "$11.99"
+            let regularPrice = StoreManager.shared.proProduct?.displayPrice ?? ProductCatalog.fallbackProPrice
 
             let priceLabel = UILabel()
             priceLabel.textAlignment = .center
@@ -595,7 +625,8 @@ final class OnboardingPacksViewController: UIViewController {
                 buyButton.addAction(UIAction { [weak self] _ in self?.purchasePro(saleProduct) }, for: .touchUpInside)
 
                 arranged.append(contentsOf: [priceLabel, countdownLabel, buyButton])
-                startSaleTimer()
+                // Timer deliberately NOT started here — showProPurchase starts it after the swap
+                // (swapContent invalidates timers, and this builder runs before the swap).
             } else {
                 priceLabel.text = String(format: NSLocalizedString("%@ — once, forever.", comment: "Onboarding Pro purchase page price line; placeholder is the localized price"), regularPrice)
                 priceLabel.font = .preferredFont(for: .title2, weight: .bold)
@@ -604,6 +635,22 @@ final class OnboardingPacksViewController: UIViewController {
                 buyButton.addAction(UIAction { [weak self] _ in self?.purchasePro(StoreManager.shared.proProduct) }, for: .touchUpInside)
 
                 arranged.append(contentsOf: [priceLabel, buyButton])
+            }
+
+            // One-line benefit recap so this page stands alone for users who arrive via the Pro
+            // row and skip (or forget) the description page behind it.
+            let recapLabel = UILabel()
+            recapLabel.text = NSLocalizedString("Every pack · premium themes · custom keyboard", comment: "Onboarding Pro purchase page one-line benefit recap above the buy button")
+            recapLabel.font = .preferredFont(forTextStyle: .subheadline)
+            recapLabel.textColor = .secondaryLabel
+            recapLabel.textAlignment = .center
+            recapLabel.numberOfLines = 0
+            recapLabel.adjustsFontForContentSizeCategory = true
+            // Sits directly above the buy button in both the sale and regular states.
+            if let buyIndex = arranged.firstIndex(where: { $0 is UIButton }) {
+                arranged.insert(recapLabel, at: buyIndex)
+            } else {
+                arranged.append(recapLabel)
             }
 
             let restoreNote = UILabel()
@@ -665,7 +712,7 @@ final class OnboardingPacksViewController: UIViewController {
                 self.saleCountdownLabel?.text = Self.countdownLine(remainingSeconds: state.remainingSeconds)
             } else {
                 // Window closed while on screen: honestly re-render at the regular price.
-                self.showProPurchase(animated: false)
+                self.showProPurchase(animated: false, logView: false)
             }
         }
     }
@@ -700,7 +747,7 @@ final class OnboardingPacksViewController: UIViewController {
                     case .success:
                         Analytics.logEvent(name: "purchase_completed", attributes: ["product_id": productID, "source": "onboarding"])
                         // Re-render: the purchase page becomes the entitled "You're all set" state.
-                        self.showProPurchase(animated: true)
+                        self.showProPurchase(animated: true, logView: false)
                     case .userCancelled:
                         Analytics.logEvent(name: "purchase_cancelled", attributes: ["product_id": productID, "source": "onboarding"])
                     case .pending:
@@ -750,8 +797,8 @@ final class OnboardingPacksViewController: UIViewController {
     /// hasn't delivered products yet (this step can appear seconds after cold launch, before
     /// `StoreManager.start()`'s async product load lands).
     private func packPriceText(for pack: KeyboardType?) -> String {
-        guard let pack = pack else { return "$1.99" }
-        return StoreManager.shared.product(for: pack)?.displayPrice ?? "$1.99"
+        guard let pack = pack else { return ProductCatalog.fallbackPackPrice }
+        return StoreManager.shared.product(for: pack)?.displayPrice ?? ProductCatalog.fallbackPackPrice
     }
 
     // MARK: Actions
@@ -769,6 +816,7 @@ final class OnboardingPacksViewController: UIViewController {
 /// its demo panel is expanded below.
 private final class PackShowcaseCard: UIControl {
     let showcase: OnboardingPackShowcase
+    private let hintLabel = UILabel()
 
     init(showcase: OnboardingPackShowcase) {
         self.showcase = showcase
@@ -788,7 +836,6 @@ private final class PackShowcaseCard: UIControl {
         nameLabel.adjustsFontForContentSizeCategory = true
         nameLabel.isAccessibilityElement = false
 
-        let hintLabel = UILabel()
         hintLabel.text = NSLocalizedString("See it ▸", comment: "Onboarding PACKS grid card hint that tapping shows the pack in action")
         hintLabel.font = .preferredFont(for: .caption2, weight: .bold)
         hintLabel.textColor = .primary
@@ -833,6 +880,20 @@ private final class PackShowcaseCard: UIControl {
         layer.borderColor = selected ? UIColor.primary.cgColor : UIColor.separator.cgColor
         layer.borderWidth = selected ? 3 : 1.5
         accessibilityTraits = selected ? [.button, .selected] : .button
+    }
+
+    /// The "See it ▸" hint retires once ANY demo panel has been opened — the tap-to-demo
+    /// interaction is learned, and six identical hints read as clutter after that. The card
+    /// height is fixed, so hiding the label never reflows the grid.
+    func setHintHidden(_ hidden: Bool, animated: Bool) {
+        guard hintLabel.isHidden != hidden else { return }
+        let apply = { self.hintLabel.alpha = hidden ? 0 : 1 }
+        hintLabel.isHidden = hidden
+        if animated, !UIAccessibility.isReduceMotionEnabled {
+            UIView.animate(withDuration: 0.2, animations: apply)
+        } else {
+            apply()
+        }
     }
 
     @objc private func touchDown() { alpha = 0.7 }

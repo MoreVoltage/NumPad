@@ -110,29 +110,46 @@ class Button: TimerButton {
 class TimerButton: UIButton {
     private var continuousPressTimeInterval: TimeInterval = 0
     private var continuousPressTimer: Timer?
-    
+    /// True once a continuous-press tick has fired for the current touch. The lift's touch-up
+    /// action is swallowed then: the ticks already performed the repeats (held backspace), and
+    /// the system keyboard doesn't delete one extra character on release.
+    private var continuousPressFired = false
+
     deinit {
         _cancelContinuousPress()
     }
-    
+
     func addTarget(_ target: Any?, action: Selector, forContinuousPressWithTimeInterval timeInterval: TimeInterval) {
         continuousPressTimeInterval = timeInterval
         self.addTarget(target, action: action, for: .valueChanged)
     }
-    
+
     override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
         let shouldBegin = super.beginTracking(touch, with: event)
-        if shouldBegin, continuousPressTimeInterval > 0 {
-            self.perform(#selector(_beginContinuousPress), with: nil, afterDelay: continuousPressTimeInterval)
+        if shouldBegin {
+            continuousPressFired = false
+            if continuousPressTimeInterval > 0 {
+                self.perform(#selector(_beginContinuousPress), with: nil, afterDelay: continuousPressTimeInterval)
+            }
         }
         return shouldBegin
     }
-    
+
     override func endTracking(_ touch: UITouch?, with event: UIEvent?) {
         super.endTracking(touch, with: event)
         _cancelContinuousPress()
     }
-    
+
+    override func sendAction(_ action: Selector, to target: Any?, for event: UIEvent?) {
+        // Touch-driven dispatch after tracking ended (the lift's touchUpInside) is swallowed when
+        // a repeat run happened. Timer ticks pass through (they dispatch with a nil UIEvent while
+        // still tracking), as do all normal taps (no tick fired).
+        if continuousPressFired, event != nil, !isTracking {
+            return
+        }
+        super.sendAction(action, to: target, for: event)
+    }
+
     @objc private func _beginContinuousPress() {
         guard isTracking, continuousPressTimeInterval > 0 else { return }
         continuousPressTimer = Timer.every(continuousPressTimeInterval) { [weak self] in
@@ -140,6 +157,7 @@ class TimerButton: UIButton {
             guard self.isTracking else {
                 return self._cancelContinuousPress()
             }
+            self.continuousPressFired = true
             self.sendActions(for: .valueChanged)
         }
     }

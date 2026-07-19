@@ -79,6 +79,17 @@ class ThemeViewController: TableViewController {
         tableView.tableFooterView = footer
 
         refreshThemeUI()
+
+        // Re-render lock badges when entitlements change — e.g. the user taps a locked premium
+        // swatch, buys Pro on the pushed Store screen, and pops back to this still-loaded screen.
+        NotificationCenter.default.addObserver(forName: StoreManager.entitlementsDidChange, object: nil, queue: .main) { [weak self] _ in
+            self?.refreshThemeUI()
+        }
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        refreshThemeUI()
     }
 
     override func viewDidLayoutSubviews() {
@@ -194,6 +205,7 @@ extension ThemeViewController {
         cell.valueChanged = { [weak self] switchView in
             KeyboardTheme.automaticDarkMode = switchView.isOn
             self?.refreshThemeUI()
+            SettingsSync.post()
             Analytics.logEvent(name: "automatic_dark_mode", attributes: [Analytics.ParameterValue: KeyboardTheme.automaticDarkMode])
         }
         return cell

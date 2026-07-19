@@ -351,7 +351,7 @@ extension StoreViewController {
         config.baseForegroundColor = .white
         config.cornerStyle = .large
         config.contentInsets = NSDirectionalEdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16)
-        let priceText = price(for: StoreManager.shared.proProduct, fallback: "$11.99")
+        let priceText = price(for: StoreManager.shared.proProduct, fallback: ProductCatalog.fallbackProPrice)
         config.title = String(format: NSLocalizedString("Unlock NumPad Pro — %@", comment: "Store hero CTA button title; %@ is the live Pro price"), priceText)
         config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
             var outgoing = incoming

@@ -183,10 +183,16 @@ class StoreViewController: TableViewController {
     }
 
     private func restore() {
+        // Share the purchase guard: a restore while a payment sheet is up (or a second restore
+        // while one is in flight) races refreshEntitlements against the in-flight transaction
+        // and stacks App Store sign-in prompts.
+        guard !isPurchasing else { return }
+        isPurchasing = true
         Task { [weak self] in
             let outcome = await StoreManager.shared.restorePurchases()
             await MainActor.run {
                 guard let self = self else { return }
+                self.isPurchasing = false
                 self.refreshHero()
                 let message: String
                 switch outcome {
@@ -224,7 +230,7 @@ class StoreViewController: TableViewController {
         if let proProduct = proProduct, let delta = PriceAnchoring.upgradeDelta(proPrice: proProduct.price, ownedPackPrice: purchasedProduct.price) {
             priceText = proProduct.priceFormatStyle.format(delta)
         } else {
-            priceText = price(for: proProduct, fallback: "$11.99")
+            priceText = price(for: proProduct, fallback: ProductCatalog.fallbackProPrice)
         }
         let alert = UIAlertController(
             title: NSLocalizedString("Complete the Set", comment: "Title for the post-pack-purchase Pro upsell alert"),
@@ -258,22 +264,6 @@ class StoreViewController: TableViewController {
         cell.accessoryView = label
     }
 
-    /// "BEST VALUE" badge prefixed onto the main Pro row's detail text, so it visually stands out
-    /// among the à la carte packs it makes redundant. Both runs use `preferredFont`-derived fonts
-    /// so `adjustsFontForContentSizeCategory` scales the whole thing at any Dynamic Type size.
-    private func bestValueDetailText(_ detail: String) -> NSAttributedString {
-        let badgeText = NSLocalizedString("BEST VALUE", comment: "Badge prefix on the Pro store row marking it as the best-value purchase") + "  "
-        let result = NSMutableAttributedString(
-            string: badgeText,
-            attributes: [.font: UIFont.preferredFont(for: .caption1, weight: .bold), .foregroundColor: UIColor.primary]
-        )
-        result.append(NSAttributedString(
-            string: detail,
-            attributes: [.font: UIFont.preferredFont(forTextStyle: .caption1), .foregroundColor: UIColor.secondaryLabel]
-        ))
-        return result
-    }
-
     /// One-line description for an à la carte pack row (mirrors the copy in Features & Guide).
     private func packDetail(for pack: KeyboardType) -> String {
         switch pack {
@@ -305,10 +295,21 @@ class StoreViewController: TableViewController {
 extension StoreViewController {
     override func numberOfSections(in tableView: UITableView) -> Int { Self.visibleSections.count }
 
+    /// Rows of the Pro section. While the hero header is actively selling Pro (unentitled), its
+    /// CTA *is* the Pro purchase — a duplicate "Everything, forever" row directly beneath it sold
+    /// the same product at the same price and split attention (UX review 2026-07-17, #4). The row
+    /// returns once entitled, as the owned-state receipt. The early-bird row is a genuinely
+    /// different offer, so it shows whenever its window is active.
+    private enum ProRow { case pro, earlyBird }
+    private var proSectionRows: [ProRow] {
+        if isProUnlocked { return [.pro] }
+        return EarlyBird.isCurrentlyActive ? [.earlyBird] : []
+    }
+
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         guard section < Self.visibleSections.count else { return nil }
         switch Self.visibleSections[section] {
-        case .pro: return NSLocalizedString("NumPad Pro", comment: "Store screen navigation title")
+        case .pro: return proSectionRows.isEmpty ? nil : NSLocalizedString("NumPad Pro", comment: "Store screen navigation title")
         case .packs: return NSLocalizedString("Packs", comment: "Store section title for à la carte packs")
         case .restore: return nil
         case .controls: return NSLocalizedString("Settings", comment: "")
@@ -362,7 +363,7 @@ extension StoreViewController {
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         guard section < Self.visibleSections.count else { return 0 }
         switch Self.visibleSections[section] {
-        case .pro: return EarlyBird.isCurrentlyActive ? 2 : 1 // Pro (+ early-bird discounted Pro when active)
+        case .pro: return proSectionRows.count
         case .packs: return alaCartePacks.count
         case .restore: return 1
         case .controls: return controlToggles.count + 1 // behavior toggles + iCloud Sync (Pro)
@@ -385,21 +386,19 @@ extension StoreViewController {
             cell.detailTextLabel?.numberOfLines = 0
             cell.detailTextLabel?.textColor = .secondaryLabel
             cell.detailTextLabel?.adjustsFontForContentSizeCategory = true
-            if indexPath.row == 1 {
+            guard indexPath.row < proSectionRows.count else { return cell }
+            switch proSectionRows[indexPath.row] {
+            case .earlyBird:
                 // Early-bird discounted Pro — only present while the offer is active.
                 cell.textLabel?.text = NSLocalizedString("Early-bird: 50% off Pro", comment: "Store row title for the discounted early-bird Pro")
                 cell.detailTextLabel?.text = NSLocalizedString("Limited time for early users — everything Pro unlocks, at half price.", comment: "Store row detail for the early-bird Pro")
-                configureAccessory(for: cell, unlocked: isProUnlocked, priceText: price(for: StoreManager.shared.earlyBirdProduct, fallback: "$5.99"))
-                return cell
+                configureAccessory(for: cell, unlocked: isProUnlocked, priceText: price(for: StoreManager.shared.earlyBirdProduct, fallback: ProductCatalog.fallbackEarlyBirdPrice))
+            case .pro:
+                // Only reachable once entitled (see proSectionRows) — the owned-state receipt.
+                cell.textLabel?.text = NSLocalizedString("Everything, forever", comment: "Store row title for the lifetime Pro purchase")
+                cell.detailTextLabel?.text = NSLocalizedString("Every pack, premium themes, the customizable keyboard, iCloud sync, and every future pack.", comment: "Store row detail listing what Pro includes")
+                configureAccessory(for: cell, unlocked: isProUnlocked, priceText: price(for: StoreManager.shared.proProduct, fallback: ProductCatalog.fallbackProPrice))
             }
-            cell.textLabel?.text = NSLocalizedString("Everything, forever", comment: "Store row title for the lifetime Pro purchase")
-            let detail = NSLocalizedString("Every pack, premium themes, the customizable keyboard, iCloud sync, and every future pack.", comment: "Store row detail listing what Pro includes")
-            if isProUnlocked {
-                cell.detailTextLabel?.text = detail
-            } else {
-                cell.detailTextLabel?.attributedText = bestValueDetailText(detail)
-            }
-            configureAccessory(for: cell, unlocked: isProUnlocked, priceText: price(for: StoreManager.shared.proProduct, fallback: "$11.99"))
             return cell
         case .packs:
             let reuseIdentifier = "ProductCell"
@@ -415,7 +414,7 @@ extension StoreViewController {
             cell.textLabel?.text = pack.name
             cell.detailTextLabel?.text = packDetail(for: pack)
             configureAccessory(for: cell, unlocked: !Monetization.isLocked(pack: pack),
-                               priceText: price(for: StoreManager.shared.product(for: pack), fallback: "$1.99"))
+                               priceText: price(for: StoreManager.shared.product(for: pack), fallback: ProductCatalog.fallbackPackPrice))
             return cell
         case .restore:
             let reuseIdentifier = String(describing: Cell.self)
@@ -543,14 +542,23 @@ extension StoreViewController {
         guard indexPath.section < Self.visibleSections.count else { return }
         switch Self.visibleSections[indexPath.section] {
         case .pro:
-            guard !isProUnlocked else { return }
-            buy(indexPath.row == 1 ? StoreManager.shared.earlyBirdProduct : StoreManager.shared.proProduct)
+            guard !isProUnlocked, indexPath.row < proSectionRows.count else { return }
+            switch proSectionRows[indexPath.row] {
+            case .earlyBird:
+                // Re-check at tap time: the 72h window can lapse while the screen sits open, and
+                // the row (rendered when the table was last reloaded) would otherwise still sell
+                // the discount. Refresh so the lapsed row disappears instead of silently failing.
+                guard EarlyBird.isCurrentlyActive else { refreshHero(); return }
+                buy(StoreManager.shared.earlyBirdProduct)
+            case .pro:
+                buy(StoreManager.shared.proProduct)
+            }
         case .packs:
             guard indexPath.row < alaCartePacks.count else { return }
             let pack = alaCartePacks[indexPath.row]
             guard Monetization.isLocked(pack: pack) else { return } // already owned or covered by Pro
             if Monetization.canOfferFreePackClaim(for: pack) {
-                let priceText = price(for: StoreManager.shared.product(for: pack), fallback: "$1.99")
+                let priceText = price(for: StoreManager.shared.product(for: pack), fallback: ProductCatalog.fallbackPackPrice)
                 let alert = FreePackClaimUI.claimAlert(
                     for: pack, source: "store", entry: source, presenter: self,
                     secondaryTitle: String(format: NSLocalizedString("Buy %@", comment: "Free-pack claim alert purchase button; placeholder is the localized price"), priceText),

@@ -182,6 +182,12 @@ enum Constants: String {
     // Keyboard extension involvement, so the RC kill switch (`onboarding_enabled`) is read directly
     // from RemoteConfigManager with no mirrored twin.
     case onboardingShown
+    // One-shot: the full splash reveal plays only on the very first launch; later cold launches
+    // get a quick fade (quick-burst utility app — don't gate every open behind the animation).
+    case splashShownOnce
+    // One-shot: first entitled open of the custom-keyboard editor shows a hint toast explaining
+    // the nav-bar handedness button (otherwise only discoverable after the fact).
+    case customKeyboardHandednessHintShown
     case onboardingProSaleFirstSeen
     // Free pack claim (Onboarding 2.0): the raw KeyboardType the user claimed as their one free
     // à-la-carte pack ("" = unclaimed). App group so the keyboard's gating reads the same value;
@@ -207,6 +213,9 @@ private final class NPHandlerBox {
     }
 }
 
+// Lock-guarded: `observe` runs on the registering thread, `remove` can run from a deinit on any
+// thread, and the Darwin callback reads the map — an unsynchronized dictionary here is a race.
+private let settingsSyncHandlersLock = NSLock()
 private var settingsSyncHandlers: [UnsafeMutableRawPointer: NPHandlerBox] = [:]
 
 enum SettingsSync {
@@ -220,20 +229,28 @@ enum SettingsSync {
         // Clear any stale registration at this address before re-adding.
         remove(observer)
         let key = Unmanaged.passUnretained(observer).toOpaque()
+        settingsSyncHandlersLock.lock()
         settingsSyncHandlers[key] = NPHandlerBox(observer: observer, handler: handler)
+        settingsSyncHandlersLock.unlock()
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), key, settingsChangedCFCallback, notificationName as CFString, nil, .deliverImmediately)
     }
 
     static func remove(_ observer: AnyObject) {
         let key = Unmanaged.passUnretained(observer).toOpaque()
+        settingsSyncHandlersLock.lock()
         settingsSyncHandlers.removeValue(forKey: key)
+        settingsSyncHandlersLock.unlock()
         CFNotificationCenterRemoveObserver(CFNotificationCenterGetDarwinNotifyCenter(), key, CFNotificationName(notificationName as CFString), nil)
     }
 }
 
 // C-compatible callback for Darwin notifications (must not capture Swift context)
 private func settingsChangedCFCallback(_ center: CFNotificationCenter?, _ observer: UnsafeMutableRawPointer?, _ name: CFNotificationName?, _ object: UnsafeRawPointer?, _ userInfo: CFDictionary?) {
-    guard let observer = observer, let box = settingsSyncHandlers[observer], box.observer != nil else { return }
+    guard let observer = observer else { return }
+    settingsSyncHandlersLock.lock()
+    let box = settingsSyncHandlers[observer]
+    settingsSyncHandlersLock.unlock()
+    guard let box, box.observer != nil else { return }
     DispatchQueue.main.async { box.handler() }
 }
 
@@ -320,6 +337,20 @@ enum ProductCatalog {
     static var allPackProductIDs: [String] {
         alaCartePacks.compactMap { packProductID(for: $0) }
     }
+
+    /// Every product ID that grants Pro. Entitlement checks MUST use this set (never enumerate
+    /// the Pro SKUs inline) so a newly added Pro SKU — like the timed-sale one — can't be granted
+    /// on purchase but dropped on the next `refreshEntitlements` walk.
+    static var proProductIDs: Set<String> { [pro, proEarlyBird, proSale] }
+
+    // MARK: Display-price fallbacks
+    //
+    // Shown ONLY while StoreKit products haven't loaded (offline / App Store hiccup); purchasing
+    // is blocked in that state, so these are display-only. Centralized here so an App Store
+    // Connect price change means updating one place, not a scatter of string literals.
+    static let fallbackProPrice = "$11.99"
+    static let fallbackEarlyBirdPrice = "$5.99"
+    static let fallbackPackPrice = "$1.99"
 
     /// Every product the app sells, for StoreKit loading.
     static var allProductIDs: [String] {
@@ -1263,11 +1294,14 @@ enum CloudSync {
 
     /// Pull iCloud values into the app group — only keys that exist in the cloud, so a nil cloud
     /// value never wipes local data — then notify the keyboard. Call on foreground + external change.
+    /// Compare-before-set (same discipline as the RC mirrors): a cloud value identical to the local
+    /// one is not a change, so a routine foreground doesn't spam the keyboard with reload cycles.
     static func pull() {
         guard isActive else { return }
         var changed = false
         for key in syncedKeys {
-            if let value = cloud.object(forKey: key) {
+            if let value = cloud.object(forKey: key),
+               !(value as AnyObject).isEqual(group.object(forKey: key)) {
                 group.set(value, forKey: key)
                 changed = true
             }
@@ -1275,11 +1309,16 @@ enum CloudSync {
         if changed { SettingsSync.post() }
     }
 
-    /// Begin observing external iCloud changes and reconcile once. Safe to call when sync turns on.
+    private static var observerToken: NSObjectProtocol?
+
+    /// Begin observing external iCloud changes and reconcile once. Safe to call repeatedly (launch
+    /// + every time the sync toggle turns on) — the previous observer is removed first, so toggling
+    /// can never stack duplicate observers that each re-run `pull()` per external change.
     static func start() {
         guard isActive else { return }
-        NotificationCenter.default.addObserver(forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification,
-                                               object: cloud, queue: .main) { _ in pull() }
+        if let token = observerToken { NotificationCenter.default.removeObserver(token) }
+        observerToken = NotificationCenter.default.addObserver(forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification,
+                                                               object: cloud, queue: .main) { _ in pull() }
         cloud.synchronize()
         pull()
     }
@@ -1361,7 +1400,9 @@ class SnippetsManager {
     }
 
     private func writeLocal(_ items: [Snippet]) {
-        let data = try? JSONEncoder().encode(items)
+        // Never write a nil blob: `set(nil)` REMOVES the key, which would silently wipe every
+        // snippet if encoding ever failed. On failure, keep the last good data instead.
+        guard let data = try? JSONEncoder().encode(items) else { return }
         userDefaults.set(data, forKey: key)
     }
 
@@ -1372,6 +1413,7 @@ class SnippetsManager {
         items.removeAll { $0.title == snippet.title }
         items.insert(snippet, at: 0)
         snippets = items
+        SettingsSync.post()
     }
 
     func remove(at index: Int) {
@@ -1380,6 +1422,30 @@ class SnippetsManager {
         guard items.indices.contains(index) else { return }
         items.remove(at: index)
         snippets = items
+        SettingsSync.post()
+    }
+
+    /// Replace `original` with `edited` in place (same position), matching by value rather than a
+    /// captured index — the array can change while an editor is open (iCloud pull, keyboard-side
+    /// save), and a stale index would remove the wrong snippet.
+    func replace(_ original: Snippet, with edited: Snippet) {
+        lock.lock(); defer { lock.unlock() }
+        var items = snippets
+        guard let index = items.firstIndex(of: original) else {
+            // Original vanished while editing (synced away) — fall back to a plain add.
+            items.removeAll { $0.title == edited.title }
+            items.insert(edited, at: 0)
+            snippets = items
+            SettingsSync.post()
+            return
+        }
+        // De-duplicate by title elsewhere in the list, then swap in place.
+        items = items.enumerated().filter { $0.offset == index || $0.element.title != edited.title }.map { $0.element }
+        if let newIndex = items.firstIndex(of: original) {
+            items[newIndex] = edited
+        }
+        snippets = items
+        SettingsSync.post()
     }
 }
 
@@ -1769,10 +1835,18 @@ private enum KeychainStore {
             // first unlock. Appropriate for short-lived, sensitive clipboard content.
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         ]
-        if SecItemUpdate(base as CFDictionary, attributes as CFDictionary) == errSecItemNotFound {
+        let updateStatus = SecItemUpdate(base as CFDictionary, attributes as CFDictionary)
+        if updateStatus == errSecItemNotFound {
             var add = base
             add.merge(attributes) { $1 }
-            SecItemAdd(add as CFDictionary, nil)
+            let addStatus = SecItemAdd(add as CFDictionary, nil)
+            #if DEBUG
+            assert(addStatus == errSecSuccess, "KeychainStore add failed: \(addStatus)")
+            #endif
+        } else {
+            #if DEBUG
+            assert(updateStatus == errSecSuccess, "KeychainStore update failed: \(updateStatus)")
+            #endif
         }
     }
 }
@@ -1812,7 +1886,9 @@ class ClipboardHistoryManager {
             return (try? JSONDecoder().decode([ClipboardEntry].self, from: data)) ?? []
         }
         set {
-            let data = try? JSONEncoder().encode(Array(newValue.prefix(maxItems)))
+            // Guard against `set(nil)`, which DELETES the keychain item — an encode failure must
+            // keep the last good history rather than silently wiping it.
+            guard let data = try? JSONEncoder().encode(Array(newValue.prefix(maxItems))) else { return }
             KeychainStore.set(data, service: service, account: account)
         }
     }
@@ -1864,20 +1940,24 @@ class ClipboardHistoryManager {
         KeychainStore.set(nil, service: service, account: account)
     }
 
-    func remove(at index: Int) {
+    /// Remove the entry with the given text. Keyed by text — texts are unique in history (`add`
+    /// de-duplicates) — because a row index captured when an overlay opened can go stale as
+    /// unpinned entries cross the TTL, and a stale index would delete the neighbor instead.
+    func remove(text: String) {
         lock.lock(); defer { lock.unlock() }
         var items = visibleEntries
-        guard items.indices.contains(index) else { return }
+        guard let index = items.firstIndex(where: { $0.text == text }) else { return }
         items.remove(at: index)
         entries = items
     }
 
-    /// Toggle the pin on the entry at the given *visible* index. Pinning exempts the entry from
-    /// TTL expiry (an explicit user choice to retain it); unpinning restarts its expiry clock.
-    func togglePin(at index: Int) {
+    /// Toggle the pin on the entry with the given text (see `remove(text:)` for why text-keyed).
+    /// Pinning exempts the entry from TTL expiry (an explicit user choice to retain it);
+    /// unpinning restarts its expiry clock.
+    func togglePin(text: String) {
         lock.lock(); defer { lock.unlock() }
         var items = visibleEntries
-        guard items.indices.contains(index) else { return }
+        guard let index = items.firstIndex(where: { $0.text == text }) else { return }
         let entry = items.remove(at: index)
         let toggled = ClipboardEntry(text: entry.text, date: entry.pinned ? Date() : entry.date, pinned: !entry.pinned)
         let pinnedCount = items.prefix { $0.pinned }.count

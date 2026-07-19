@@ -106,6 +106,45 @@ final class OnboardingMissionsTests: XCTestCase {
         XCTAssertFalse(OnboardingMissionEngine.multiCharacterInsertionDetected(old: "abc", new: "abc"))
     }
 
+    // MARK: firstCompletableMissionIndex (one mission per editing change)
+
+    func testOneOverlayInsertionCompletesExactlyOneMission() {
+        // Regression: missions ② and ③ share the "grew by 2+" predicate, so a single tax-tip
+        // insertion once ticked both checkmarks at once. Only the FIRST incomplete match fires.
+        let missions = OnboardingMissionEngine.missions(conversionPackEntitled: false, fullAccessLikely: false)
+        let first = OnboardingMissionEngine.firstCompletableMissionIndex(
+            missions: missions, completed: ["math"], old: "100", new: "100$8.75")
+        XCTAssertEqual(first, 1) // taxtip, NOT taxtip+snippets
+    }
+
+    func testSecondOverlayInsertionCompletesTheNextMission() {
+        let missions = OnboardingMissionEngine.missions(conversionPackEntitled: false, fullAccessLikely: false)
+        let next = OnboardingMissionEngine.firstCompletableMissionIndex(
+            missions: missions, completed: ["math", "taxtip"], old: "x", new: "xHELLO")
+        XCTAssertEqual(next, 2) // snippets
+    }
+
+    func testResolvingMissionOneDoesNotAlsoCompleteTheOverlayMissions() {
+        // "25×4=" resolving to "100" grows the text by 3 — mission ① must win the pass, leaving
+        // ② and ③ for real overlay discoveries.
+        let missions = OnboardingMissionEngine.missions(conversionPackEntitled: false, fullAccessLikely: false)
+        let index = OnboardingMissionEngine.firstCompletableMissionIndex(
+            missions: missions, completed: [], old: "25×4=", new: "25×4=100")
+        XCTAssertEqual(index, 0)
+    }
+
+    func testNoMissionCompletesForASingleKeystroke() {
+        let missions = OnboardingMissionEngine.missions(conversionPackEntitled: false, fullAccessLikely: false)
+        XCTAssertNil(OnboardingMissionEngine.firstCompletableMissionIndex(
+            missions: missions, completed: [], old: "2", new: "25"))
+    }
+
+    func testAllMissionsCompleteNothingMoreFires() {
+        let missions = OnboardingMissionEngine.missions(conversionPackEntitled: false, fullAccessLikely: false)
+        XCTAssertNil(OnboardingMissionEngine.firstCompletableMissionIndex(
+            missions: missions, completed: ["math", "taxtip", "snippets"], old: "", new: "PASTED"))
+    }
+
     // MARK: allComplete
 
     func testAllCompleteFalseUntilThreeDistinctMissionIDsHaveFired() {

@@ -129,6 +129,20 @@ enum OnboardingMissionEngine {
     static func allComplete(_ done: Set<String>) -> Bool {
         return done.count >= missionCount
     }
+
+    /// The index of the FIRST incomplete mission whose check fires for this editing change, or
+    /// nil. At most one mission completes per change: missions ② and ③ share the coarse
+    /// "grew by 2+ characters" predicate, so a single overlay insertion (or the "=" key resolving
+    /// mission ①'s numeric result) would otherwise tick several checkmarks at once and collapse
+    /// the checklist before the user discovered each feature.
+    static func firstCompletableMissionIndex(missions: [OnboardingMission],
+                                             completed: Set<String>,
+                                             old: String, new: String) -> Int? {
+        for (index, mission) in missions.enumerated() where !completed.contains(mission.id) {
+            if mission.check(old, new) { return index }
+        }
+        return nil
+    }
 }
 
 // MARK: - View controller
@@ -146,6 +160,13 @@ final class OnboardingTryItViewController: UIViewController {
     private let doneButton = UIButton(type: .system)
     private let finishView = OnboardingFinishBuildUpView()
     private var contentStack: UIStackView?
+    /// Both layouts live in a scroll view so accessibility Dynamic Type can never push the field,
+    /// hints, or CTA off-screen with no way to reach them (this was the only step not scroll-safe
+    /// — the same gap the PACKS step fixed in the 2.0.1 audit).
+    private var contentScrollView: UIScrollView?
+    /// The FINISH layout centers its (usually short) content vertically via a computed top inset,
+    /// PACKS-style; the missions layout stays top-pinned by design.
+    private var centersScrollContent = false
 
     /// Tracks the text as of the last mission evaluation so the `.editingChanged` safety net (see
     /// `textFieldEditingChanged`) never re-evaluates a transition the delegate already saw.
@@ -274,25 +295,54 @@ final class OnboardingTryItViewController: UIViewController {
         stack.setCustomSpacing(32, after: missionsStack)
         stack.setCustomSpacing(10, after: textField)
         stack.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(stack)
+        installScrollingContent(stack, topInset: 72, centered: false)
+
+        textField.heightAnchor.constraint(equalToConstant: 52).isActive = true
+    }
+
+    /// Hosts a layout's stack inside a fresh scroll view. The scroll view's bottom follows the
+    /// keyboard (`keyboardLayoutGuide`), so raising the system keyboard shrinks the scrollable
+    /// area instead of covering the practice field at large type sizes.
+    private func installScrollingContent(_ stack: UIStackView, topInset: CGFloat, centered: Bool) {
+        contentScrollView?.removeFromSuperview()
+        centersScrollContent = centered
+
+        let scroll = UIScrollView()
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(scroll)
+        scroll.addSubview(stack)
+        contentScrollView = scroll
         contentStack = stack
 
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 32),
-            stack.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -32),
-            stack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 72),
+            scroll.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            scroll.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+            scroll.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
 
-            textField.heightAnchor.constraint(equalToConstant: 52)
+            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: topInset),
+            stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 32),
+            stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -32),
+            stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -24),
+            stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -64)
         ])
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        guard centersScrollContent, let scroll = contentScrollView else { return }
+        // Center shorter-than-viewport content by splitting leftover space into a top inset;
+        // taller content gets inset 0 and simply scrolls (same trick as the PACKS step).
+        let excess = scroll.bounds.height - scroll.contentSize.height
+        scroll.contentInset.top = max(0, excess / 2)
     }
 
     // MARK: Mission detection
 
     private func evaluateMissions(old: String, new: String) {
-        for (index, mission) in missions.enumerated() where !completedMissionIDs.contains(mission.id) {
-            guard mission.check(old, new) else { continue }
-            completeMission(mission, at: index)
-        }
+        guard let index = OnboardingMissionEngine.firstCompletableMissionIndex(
+            missions: missions, completed: completedMissionIDs, old: old, new: new) else { return }
+        completeMission(missions[index], at: index)
     }
 
     private func completeMission(_ mission: OnboardingMission, at index: Int) {
@@ -320,6 +370,8 @@ final class OnboardingTryItViewController: UIViewController {
         doneButton.accessibilityIdentifier = nil
         contentStack?.removeFromSuperview()
         contentStack = nil
+        contentScrollView?.removeFromSuperview()
+        contentScrollView = nil
 
         buildFinishLayout()
     }
@@ -359,18 +411,12 @@ final class OnboardingTryItViewController: UIViewController {
         stack.setCustomSpacing(28, after: finishView)
         stack.setCustomSpacing(12, after: statsLabel)
         stack.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(stack)
-        contentStack = stack
+        // Scroll view + centering inset instead of a required top≥/bottom≤/centerY trio — at
+        // accessibility type sizes that trio is unsatisfiable (content taller than the safe area)
+        // and UIKit breaks an arbitrary constraint, which could clip the CTA off-screen.
+        installScrollingContent(stack, topInset: 24, centered: true)
 
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 32),
-            stack.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -32),
-            stack.topAnchor.constraint(greaterThanOrEqualTo: view.safeAreaLayoutGuide.topAnchor, constant: 48),
-            stack.bottomAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -24),
-            stack.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-
-            ctaButton.heightAnchor.constraint(equalToConstant: 52)
-        ])
+        ctaButton.heightAnchor.constraint(equalToConstant: 52).isActive = true
 
         finishView.play {}
     }
@@ -717,9 +763,9 @@ fileprivate final class OnboardingFinishBuildUpView: UIView {
     }
 
     /// Tile width is computed from the view's own current width (falling back to the screen width
-    /// on the very first call, before any layout pass) rather than a hardcoded guess, so up to 10
-    /// pack keys (`PackKeys.symbols` is always exactly 10) always fit without overflowing onto
-    /// narrower phones.
+    /// on the very first call, before any layout pass) rather than a hardcoded guess, and divides
+    /// by the actual label count — pack rows are 10–11 keys (`PackKeys.symbols`/`.programmer`
+    /// return 11) — so the row always fits without overflowing onto narrower phones.
     private func buildPackRow(labels: [String]) -> UIStackView {
         let spacing: CGFloat = 4
         let availableWidth = max(bounds.width, UIScreen.main.bounds.width - 64)

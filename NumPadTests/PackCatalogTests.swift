@@ -15,6 +15,18 @@ final class PackCatalogTests: XCTestCase {
         XCTAssertEqual(ProductCatalog.allProductIDs.count, 9)
         XCTAssertTrue(ProductCatalog.allProductIDs.contains(ProductCatalog.proSale))
     }
+    func test_proProductIDs_coverEveryProGrantingSKU() {
+        // Regression: refreshEntitlements once enumerated the Pro SKUs inline and missed the
+        // timed-sale one — a sale buyer's Pro flag was cleared on the very next foreground walk.
+        // Every Pro-granting SKU must be in this set, and no pack SKU may sneak in.
+        XCTAssertEqual(ProductCatalog.proProductIDs,
+                       [ProductCatalog.pro, ProductCatalog.proEarlyBird, ProductCatalog.proSale])
+        XCTAssertTrue(ProductCatalog.proProductIDs.isDisjoint(with: ProductCatalog.allPackProductIDs))
+        // Sanity: every catalog product grants either Pro or exactly one pack.
+        for id in ProductCatalog.allProductIDs {
+            XCTAssertTrue(ProductCatalog.proProductIDs.contains(id) || ProductCatalog.allPackProductIDs.contains(id))
+        }
+    }
     func test_droppedPacks_haveNoProductID() {
         // `.units` and `.cooking` were revived/added as real à la carte packs (see UnitsPackTests,
         // CookingPackTests) — the rest stay dropped.

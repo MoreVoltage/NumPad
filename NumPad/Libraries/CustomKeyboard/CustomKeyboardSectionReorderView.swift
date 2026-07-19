@@ -196,7 +196,11 @@ struct CustomKeyboardSectionReorderView: UIViewRepresentable {
             // External assignment: a Key Library chip dropped onto a slot — replace that slot's
             // value. Never a reorder: nothing is removed from a source index.
             guard !keys.isEmpty, let token = dragItem.dragItem.localObject as? String else { return }
-            let destinationItem = min(coordinator.destinationIndexPath?.item ?? keys.count - 1, keys.count - 1)
+            // A drop with no concrete destination (released over the section, not a cell) fills
+            // the FIRST empty slot when there is one — silently overwriting the last real key
+            // was a destructive surprise. With every slot full, the last slot remains the target.
+            let fallbackItem = keys.firstIndex(where: { $0.isEmpty }) ?? keys.count - 1
+            let destinationItem = min(coordinator.destinationIndexPath?.item ?? fallbackItem, keys.count - 1)
             guard keys.indices.contains(destinationItem) else { return }
             keys[destinationItem] = token
             let indexPath = IndexPath(item: destinationItem, section: 0)

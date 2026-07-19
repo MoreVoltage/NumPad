@@ -104,8 +104,11 @@ final class OnboardingViewController: UIViewController {
 
     private func advance(from step: OnboardingStep) {
         // Plain declaration-order advance — rev 3 has no conditionally-present step (the PACKS
-        // showcase shows for everyone, unlike the FREE PACK claim it replaced).
-        guard currentStep == step, let next = step.next else { return }
+        // showcase shows for everyone, unlike the FREE PACK claim it replaced). Gated on
+        // `isFinishing`: ENABLE's celebration fires `onEnabled` ~1s late, and if the user tapped
+        // Skip in that window the wizard is mid-dismissal — advancing then would force-switch the
+        // pack (TRY IT's viewDidLoad) and log a phantom step view for a user who left.
+        guard !isFinishing, currentStep == step, let next = step.next else { return }
         if step == .wow { wowViewController.stop() }
         if step == .enable { enableViewController.stop() }
         showStep(next, animated: true)
@@ -164,11 +167,15 @@ final class OnboardingViewController: UIViewController {
     }
 
     @objc private func skipTapped() {
+        // Log AFTER the finish guard passes — a double-tap on Skip (or Skip after Done) must not
+        // double-count the event; `finish()` runs at most once, so the log must share its gate.
+        guard !isFinishing else { return }
         Analytics.logEvent(name: "onboarding_skipped", attributes: ["step": currentStep.analyticsValue])
         finish()
     }
 
     private func complete() {
+        guard !isFinishing else { return } // same double-tap dedupe as skipTapped
         var attributes: [String: Any] = ["duration_s": Int(Date().timeIntervalSince(presentedAt))]
         if let pack = Monetization.claimedFreePack {
             attributes["claimed_pack"] = pack.rawValue

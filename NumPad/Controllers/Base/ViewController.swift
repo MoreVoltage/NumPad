@@ -127,12 +127,29 @@ class ViewController: UIViewController {
         if UIAccessibility.isReduceMotionEnabled {
             splashView.removeFromSuperview()
             finishLaunch()
+        } else if Self.splashShownOnce {
+            // Returning users open the app in quick bursts — don't make them re-watch the ~1.5s
+            // reveal on every cold launch (UX review 2026-07-17, #5). A short fade keeps the
+            // first paint smooth; the full animation stays a first-launch brand moment.
+            UIView.animate(withDuration: 0.25, animations: { [weak self] in
+                self?.splashView.alpha = 0
+            }, completion: { [weak self] _ in
+                self?.splashView.removeFromSuperview()
+                self?.finishLaunch()
+            })
         } else {
+            Self.splashShownOnce = true
             splashView.startAnimation() { [weak self] in
                 self?.finishLaunch()
             }
         }
     }
+
+    /// One-shot marker for the full splash reveal (see viewDidLoad). Group-backed like every
+    /// other persisted flag; the debug onboarding replay deliberately does NOT reset it — the
+    /// splash is a launch concern, not part of the wizard.
+    @UserDefault(key: Constants.splashShownOnce.rawValue, defaultValue: false, userDefaults: .group)
+    private static var splashShownOnce: Bool
 
     /// True when this launch should skip onboarding AND the first-run upsell triggers. DEBUG-only,
     /// driven by the `-skipOnboarding` launch argument XCUITest passes so a screenshot lands on a
@@ -160,9 +177,13 @@ class ViewController: UIViewController {
         } else {
             presentOnboardingOrInstructionsIfNeeded()
         }
+        // EarlyBird must decide eligibility BEFORE StoreManager.start() spawns the grandfather
+        // check: that task sets grandfatherCheckedV2 — one of the "pre-2.0 install" markers
+        // EarlyBird reads — and could win the race on a fresh install, misclassifying it as
+        // early-bird eligible.
+        EarlyBird.startIfNeeded()
         StoreManager.start()
         CloudSync.start()
-        EarlyBird.startIfNeeded()
         // Apply RC defaults to first-run experience once
         if UserDefaults.group.bool(forKey: Constants.rcApplied.rawValue) == false {
             KeyboardTheme.selected = RemoteConfigManager.shared.defaultTheme
@@ -334,10 +355,13 @@ class ViewController: UIViewController {
         appDelegate.pendingURL = nil
         if url.host == "store-preview" {
             let store = StoreViewController()
-            // Funnel attribution: which lock the user tapped to land here (key_lock, pack_picker).
+            // Funnel attribution: which lock the user tapped to land here. The URL is an open
+            // boundary (any app can call numpad://), so allowlist to the sources the keyboard
+            // actually emits — arbitrary strings must not flow into analytics.
+            let knownSources: Set<String> = ["key_lock", "pack_picker", "conversion_lock"]
             let source = URLComponents(url: url, resolvingAgainstBaseURL: false)?
                 .queryItems?.first { $0.name == "source" }?.value
-            store.source = source ?? "deep_link"
+            store.source = source.flatMap { knownSources.contains($0) ? $0 : nil } ?? "deep_link"
             show(store, sender: self)
         }
         #if DEBUG

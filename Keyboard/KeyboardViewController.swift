@@ -39,6 +39,12 @@ class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedback {
     /// Folded into `effectiveKeyboardType` via `refreshEffectiveKeyboardType()`.
     private var smartPackOverride: KeyboardType?
 
+    /// How the currently presented overlay was installed (true = iPad trailing side panel,
+    /// false = top band), or nil when none is up. Lets a size transition detect that the layout
+    /// mode flipped and dismiss the overlay rather than keep the wrong geometry. (Stored here —
+    /// the overlay-install helpers live in an extension, which can't hold stored properties.)
+    fileprivate var overlayInstalledAsSidePanel: Bool?
+
     /// Running x-translation while panning the space key to move the caret (cursor-controls feature).
     private var spacePanLastX: CGFloat = 0
 
@@ -217,9 +223,17 @@ class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedback {
         super.viewWillTransition(to: size, with: coordinator)
 
         coordinator.animate(alongsideTransition: { [weak self] _ in
-            self?.reloadItems()
+            guard let self = self else { return }
+            // If the size change flips the overlay layout mode (iPad full-screen side panel vs.
+            // narrow Split View top band), dismiss the overlay: a fixed 360pt side panel kept
+            // through a shrink to a ~400pt window squeezes the key grid to nothing.
+            if let installedAsSidePanel = self.overlayInstalledAsSidePanel,
+               installedAsSidePanel != self.usesSidePanelOverlays {
+                self.dismissOverlays()
+            }
+            self.reloadItems()
             // Re-clamp for the new orientation (landscape is shorter than portrait).
-            self?.applyDefaultHeight()
+            self.applyDefaultHeight()
         }, completion: { _ in })
     }
 
@@ -380,7 +394,8 @@ class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedback {
     @IBAction func panned(recognizer: UIPanGestureRecognizer) {
         // Ignore pan-to-type while an overlay is presented, otherwise a pan that began on
         // the key grid would insert text into the host document behind the overlay.
-        guard clipboardView == nil, snippetsView == nil, taxTipView == nil, packPickerView == nil, conversionView == nil, resultTapeView == nil else { return }
+        // (Via isAnyOverlayPresented so adding a future overlay can't miss this site.)
+        guard !isAnyOverlayPresented else { return }
         switch recognizer.state {
         case .changed, .ended:
             let point = recognizer.location(in: recognizer.view)
@@ -430,7 +445,13 @@ class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedback {
         if UserPrefs.smartPackDefaulting, selected == .default, let pack = smartPackOverride {
             // Smart-pack suggestion only ever replaces the *default* pack, never an explicit choice.
             cachedEffectiveKeyboardType = pack
-        } else if selected == .custom && CustomPackManager.shared.keys.isEmpty {
+        } else if selected == .custom {
+            cachedEffectiveKeyboardType = CustomPackManager.shared.keys.isEmpty ? .default : .custom
+        } else if selected != .default && !KeyboardType.packs.contains(selected) {
+            // Stale persisted selection (.tax pre-2.0, or a retired decode-only pack): it has no
+            // selectable row, and rendering it would make StackView treat the 1-2-3 digits row as
+            // a scrollable pack-chip row. Render the default keyboard instead; cycling or picking
+            // a pack self-heals the stored value.
             cachedEffectiveKeyboardType = .default
         } else {
             cachedEffectiveKeyboardType = selected
@@ -448,6 +469,12 @@ class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedback {
         items = makeItems()
         stackView.configure(items, keyboardType: effectiveKeyboardType, roundedCorners: Keyboard.hasRoundedCorners, grid: Keyboard.hasGrid, width: maxWidth, customHasTopRow: activeCustomKeyboardConfig.map { !customKeyboardTopRow(for: $0).isEmpty }, block: { [weak self] (position, item, cell) in
             guard let self = self else { return }
+            // Custom-keyboard filler cells (.blank → empty Item) are spacers, not keys — without
+            // this they highlight, click, and fire haptics while inserting nothing.
+            if item.title == "", item.imageName == nil, item.token == nil {
+                cell.isUserInteractionEnabled = false
+                return
+            }
             switch (item.title, item.imageName) {
             case (_, KeyGlyph.packSwitch?):
                 // Optionally repurpose the pack-switch key to cycle keyboard types instead of system globe
@@ -459,14 +486,17 @@ class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedback {
                     // Long-press jumps straight to any pack instead of cycling one by one.
                     // Only in repurposed mode: the system globe key owns its own long-press
                     // (the keyboard list) which we must not fight.
-                    let longPress = UILongPressGestureRecognizer(target: self, action: #selector(self.showPackPicker(_:)))
-                    longPress.minimumPressDuration = 0.35
-                    cell.addGestureRecognizer(longPress)
+                    self.addOverlayLongPress(to: cell, action: #selector(self.showPackPicker(_:)))
                 } else {
                     // Not repurposed: this key drives the exact same system input-mode-list
                     // behavior as the dedicated "globe" key below, so it must carry the same
                     // VoiceOver label — `Cell.accessibilityLabel(for:)` only knows the glyph, not
                     // this runtime wiring, and defaults to "Switch pack" otherwise.
+                    // Remove the default tap action first (keeping touch-down for the key click):
+                    // handleInputModeList already advances the input mode on tap, and the default
+                    // tapped() route would advance it a SECOND time — one tap skipping two
+                    // keyboards.
+                    cell.removeTarget(nil, action: nil, for: .touchUpInside)
                     cell.addTarget(self, action: #selector(handleInputModeList), for: .allTouchEvents)
                     cell.accessibilityLabel = NSLocalizedString("Next Keyboard", comment: "Accessibility label for the keyboard-switch (globe) key")
                 }
@@ -479,26 +509,20 @@ class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedback {
             case (_, "back"?):
                 cell.addTarget(self, action: #selector(longPressed), forContinuousPressWithTimeInterval: 0.1)
             case ("0"?, _):
-                let longPress = UILongPressGestureRecognizer(target: self, action: #selector(showClipboardHistory(_:)))
-                longPress.minimumPressDuration = 0.35
-                cell.addGestureRecognizer(longPress)
+                self.addOverlayLongPress(to: cell, action: #selector(self.showClipboardHistory(_:)))
                 // VoiceOver intercepts long-presses, so expose the overlay via a custom action + hint.
                 cell.accessibilityHint = NSLocalizedString("Double tap and hold for clipboard history", comment: "VoiceOver hint for the 0 key")
                 cell.accessibilityCustomActions = [UIAccessibilityCustomAction(name: NSLocalizedString("Show clipboard history", comment: "VoiceOver custom action for the 0 key")) { [weak self] _ in
                     self?.presentClipboardHistory(); return true
                 }]
             case ("."?, _):
-                let longPress = UILongPressGestureRecognizer(target: self, action: #selector(showSnippets(_:)))
-                longPress.minimumPressDuration = 0.35
-                cell.addGestureRecognizer(longPress)
+                self.addOverlayLongPress(to: cell, action: #selector(self.showSnippets(_:)))
                 cell.accessibilityHint = NSLocalizedString("Double tap and hold for snippets", comment: "VoiceOver hint for the . key")
                 cell.accessibilityCustomActions = [UIAccessibilityCustomAction(name: NSLocalizedString("Show snippets", comment: "VoiceOver custom action for the . key")) { [weak self] _ in
                     self?.presentSnippets(); return true
                 }]
             case ("%"?, _):
-                let longPress = UILongPressGestureRecognizer(target: self, action: #selector(showTaxTip(_:)))
-                longPress.minimumPressDuration = 0.35
-                cell.addGestureRecognizer(longPress)
+                self.addOverlayLongPress(to: cell, action: #selector(self.showTaxTip(_:)))
                 cell.accessibilityHint = NSLocalizedString("Double tap and hold for the tax and tip calculator", comment: "VoiceOver hint for the % key")
                 cell.accessibilityCustomActions = [UIAccessibilityCustomAction(name: NSLocalizedString("Show tax and tip calculator", comment: "VoiceOver custom action for the % key")) { [weak self] _ in
                     self?.presentTaxTip(); return true
@@ -512,9 +536,7 @@ class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedback {
             // path so testers can still exercise the overlay without buying either pack.
             case ("="?, _) where Monetization.isConversionOverlayReachable(experimentalFlagOn: FeatureFlags.conversionOverlay, unitsPackLocked: Monetization.isLocked(pack: .units), cookingPackLocked: Monetization.isLocked(pack: .cooking)):
                 // Long-press "=" opens the unit-conversion overlay (the tap still calculates).
-                let longPress = UILongPressGestureRecognizer(target: self, action: #selector(showConversion(_:)))
-                longPress.minimumPressDuration = 0.35
-                cell.addGestureRecognizer(longPress)
+                self.addOverlayLongPress(to: cell, action: #selector(self.showConversion(_:)))
                 cell.accessibilityHint = NSLocalizedString("Double tap and hold for unit conversion", comment: "VoiceOver hint for the = key")
                 cell.accessibilityCustomActions = [UIAccessibilityCustomAction(name: NSLocalizedString("Show unit conversion", comment: "VoiceOver custom action for the = key")) { [weak self] _ in
                     self?.presentConversion(); return true
@@ -522,21 +544,35 @@ class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedback {
             default:
                 // Long-press the return key opens the recent-results tape.
                 if item.role == .returnKey, UserPrefs.lastResultTape {
-                    let longPress = UILongPressGestureRecognizer(target: self, action: #selector(showResultTape(_:)))
-                    longPress.minimumPressDuration = 0.35
-                    cell.addGestureRecognizer(longPress)
+                    self.addOverlayLongPress(to: cell, action: #selector(self.showResultTape(_:)))
                 }
             }
             // Snippets must stay reachable when the period is remapped away: the middle
             // right-side slot hosts the snippets long-press whatever key occupies it.
             // (A period in that slot already got the gesture from the switch above.)
             if item.slot == 1, item.title != "." {
-                let longPress = UILongPressGestureRecognizer(target: self, action: #selector(self.showSnippets(_:)))
-                longPress.minimumPressDuration = 0.35
-                cell.addGestureRecognizer(longPress)
+                self.addOverlayLongPress(to: cell, action: #selector(self.showSnippets(_:)))
             }
         }, touchDown: { [weak self] (position, item) in self?.touchDown(position) }, tapped: { [weak self] (position, item) in self?.tapped(position) })
         applyGlassBackdrop()
+    }
+
+    /// Attach an overlay-opening long-press to a key. One shared entry point so every overlay key
+    /// uses the same press duration and a future overlay can't drift.
+    private static let overlayLongPressDuration: TimeInterval = 0.35
+    private func addOverlayLongPress(to cell: UIView, action: Selector) {
+        let longPress = UILongPressGestureRecognizer(target: self, action: action)
+        longPress.minimumPressDuration = Self.overlayLongPressDuration
+        cell.addGestureRecognizer(longPress)
+    }
+
+    /// Locked-content tap: count the funnel impression and deep-link to the app's Store screen,
+    /// attributed to the surface the user tapped. Nothing the user typed is ever included.
+    func openStoreForLockedTap(source: String) {
+        LockFunnelCounters.incrementLockedKeyTaps()
+        if let url = URL(string: "numpad://store-preview?source=\(source)"), openContainerApp(url) {
+            LockFunnelCounters.incrementStoreDeeplinkOpens()
+        }
     }
 
     /// Install, refresh, or tear down the shared Liquid Glass backdrop behind the key grid for the
@@ -607,12 +643,7 @@ private extension KeyboardViewController {
         // Premium gating: a key shown with a lock chip must behave as locked. Deep-link to the
         // Store instead of acting. Checked before every other case.
         if Monetization.isKeyLocked(pack: effectiveKeyboardType, row: position.0) {
-            LockFunnelCounters.incrementLockedKeyTaps()
-            // The source query lets the app attribute the store visit (funnel analytics).
-            // Nothing the user typed is ever included.
-            if let url = URL(string: "numpad://store-preview?source=key_lock"), openContainerApp(url) {
-                LockFunnelCounters.incrementStoreDeeplinkOpens()
-            }
+            openStoreForLockedTap(source: "key_lock")
             return
         }
         if item.role == .returnKey {
@@ -627,7 +658,8 @@ private extension KeyboardViewController {
         case ("="?, _) where UserPrefs.inlineCalculator: evaluateInlineExpression()
         case ("."?, _) where FeatureFlags.localeAwareSeparators:
             self.textDocumentProxy.insertText(Locale.current.decimalSeparator ?? ".")
-        case (_, KeyGlyph.packSwitch?): self.advanceToNextInputMode()
+        // No packSwitch case: both of its modes re-wire the tap in reloadItems (repurposed →
+        // cycleKeyboardType, system → handleInputModeList), so a route here would double-fire.
         case (_, "back"?): self.textDocumentProxy.deleteBackward()
         case (_, "math"?), (_, "math2"?): KeyboardType.selected.toggleMath(); reloadItems()
         default:
@@ -666,11 +698,13 @@ private extension KeyboardViewController {
 
     /// Route a numpad tap into a calculator-style overlay's amount field. The return key applies;
     /// digits and the decimal point append; delete removes a character; everything else is ignored.
+    /// The comma key appends as "." — the overlays parse amounts with `Double(_:)`, which rejects
+    /// commas, so "1,5" would silently fail to apply with no explanation.
     private func routeIntoCalculatorOverlay(_ item: Item, append: (String) -> Void, delete: () -> Void, apply: () -> Void) {
         if item.role == .returnKey { apply(); return }
         switch (item.title, item.imageName) {
         case (let title?, _) where ["0","1","2","3","4","5","6","7","8","9",".",","].contains(title):
-            append(title)
+            append(title == "," ? "." : title)
         case (_, "back"?):
             delete()
         default:
@@ -697,7 +731,11 @@ private extension KeyboardViewController {
             return
         }
         let formatted = Calculator.format(result, decimalSeparator: separator)
-        for _ in 0..<raw.count { proxy.deleteBackward() }
+        // Delete only from the first non-space character: the trailing-run match can include a
+        // leading space ("price: 2+2" matches " 2+2"), and deleting it would glue the result to
+        // the preceding word ("price:4").
+        let leadingSpaces = raw.prefix(while: { $0 == " " }).count
+        for _ in 0..<(raw.count - leadingSpaces) { proxy.deleteBackward() }
         proxy.insertText(formatted)
         if UserPrefs.lastResultTape { ResultTape.shared.add(formatted) }
     }
@@ -768,12 +806,14 @@ private extension KeyboardViewController {
         }
         pendingMathPreviewDecision = decision
         chip.setResultText(decision.displayText)
-        guard chip.isHidden else { return } // already visible — text just updated above, no re-animate
+        // No isHidden early-return: a show landing while the 0.15s hide fade is in flight must
+        // reverse it (beginFromCurrentState), or the hide's completion would stamp isHidden=true
+        // over a chip that has a live decision.
         chip.isHidden = false
         if UIAccessibility.isReduceMotionEnabled {
             chip.alpha = 1
-        } else {
-            UIView.animate(withDuration: 0.15) { chip.alpha = 1 }
+        } else if chip.alpha < 1 {
+            UIView.animate(withDuration: 0.15, delay: 0, options: [.beginFromCurrentState], animations: { chip.alpha = 1 })
         }
     }
 
@@ -788,7 +828,11 @@ private extension KeyboardViewController {
             chip.alpha = 0
             chip.isHidden = true
         } else {
-            UIView.animate(withDuration: 0.15, animations: { chip.alpha = 0 }, completion: { _ in chip.isHidden = true })
+            UIView.animate(withDuration: 0.15, delay: 0, options: [.beginFromCurrentState], animations: { chip.alpha = 0 }, completion: { _ in
+                // A show may have reversed this fade mid-flight — only actually hide if the
+                // fade-out won (alpha reached 0), never over a chip that faded back in.
+                if chip.alpha == 0 { chip.isHidden = true }
+            })
         }
     }
 
@@ -858,6 +902,7 @@ private extension KeyboardViewController {
             overlay.heightAnchor.constraint(equalTo: container.heightAnchor, multiplier: heightFraction),
             stackView.topAnchor.constraint(equalTo: overlay.bottomAnchor, constant: 6)
         ])
+        overlayInstalledAsSidePanel = false
         return true
     }
 
@@ -875,6 +920,7 @@ private extension KeyboardViewController {
             overlay.widthAnchor.constraint(equalToConstant: Self.sidePanelWidth),
             stackView.trailingAnchor.constraint(equalTo: overlay.leadingAnchor, constant: -6)
         ])
+        overlayInstalledAsSidePanel = true
         return true
     }
 
@@ -888,6 +934,7 @@ private extension KeyboardViewController {
         packPickerView?.removeFromSuperview(); packPickerView = nil
         conversionView?.removeFromSuperview(); conversionView = nil
         resultTapeView?.removeFromSuperview(); resultTapeView = nil
+        overlayInstalledAsSidePanel = nil
         stackTopConstraint?.isActive = true
         stackTrailingConstraint?.isActive = true
         // The chip must never linger over (or fight for space with) a full overlay.
@@ -954,6 +1001,9 @@ private extension KeyboardViewController {
     }
     
     @objc func cycleKeyboardType() {
+        // An explicit pack choice dismisses the smart-pack suggestion — otherwise cycling to
+        // "Default" while an override is active would keep rendering the suggested pack.
+        smartPackOverride = nil
         // Cycle through packs including default, skipping packs the user hasn't unlocked.
         // Math2 is the toggled face of the Math pack (reached via its in-pack toggle), and an
         // empty Custom pack would render identically to default — both are skipped.
@@ -1060,6 +1110,10 @@ extension KeyboardViewController: PackPickerViewDelegate {
     }
 
     func packPickerView(_ view: PackPickerView, didSelect type: KeyboardType) {
+        // Explicit choice dismisses the smart-pack suggestion — picking "Default" must actually
+        // show the default keyboard, not re-apply the override (and the picker's checkmark must
+        // match what renders).
+        smartPackOverride = nil
         KeyboardType.selected = type
         dismissOverlays()
         reloadItems()
@@ -1067,10 +1121,7 @@ extension KeyboardViewController: PackPickerViewDelegate {
 
     func packPickerView(_ view: PackPickerView, didSelectLocked type: KeyboardType) {
         dismissOverlays()
-        LockFunnelCounters.incrementLockedKeyTaps()
-        if let url = URL(string: "numpad://store-preview?source=pack_picker"), openContainerApp(url) {
-            LockFunnelCounters.incrementStoreDeeplinkOpens()
-        }
+        openStoreForLockedTap(source: "pack_picker")
     }
 
     func packPickerViewDidRequestClose(_ view: PackPickerView) {
@@ -1134,13 +1185,10 @@ extension KeyboardViewController: ConversionViewDelegate {
     }
     func conversionViewDidSelectLockedCategory(_ view: ConversionView) {
         dismissOverlays()
-        LockFunnelCounters.incrementLockedKeyTaps()
         // Distinct source from "key_lock"/"pack_picker" so the store-visit funnel can attribute
-        // this entry point separately; StoreViewController.source has no per-source copy switch
-        // (it's only used for Analytics attribution), so any new source string is safe.
-        if let url = URL(string: "numpad://store-preview?source=conversion_lock"), openContainerApp(url) {
-            LockFunnelCounters.incrementStoreDeeplinkOpens()
-        }
+        // this entry point separately. NOTE: any new source string must also be added to the
+        // allowlist in ViewController.handlePendingDeepLink, or it will be reported as "deep_link".
+        openStoreForLockedTap(source: "conversion_lock")
     }
 }
 
@@ -1176,6 +1224,11 @@ extension KeyboardViewController: MathPreviewChipViewDelegate {
     func mathPreviewChipViewDidTapInsert(_ view: MathPreviewChipView) {
         guard let decision = pendingMathPreviewDecision else { return }
         let proxy = textDocumentProxy
+        // Re-validate against the CURRENT text: the decision was computed against a snapshot, and
+        // keystrokes landing during the debounce window would make "delete expression.count
+        // characters" eat the wrong text (type "3" into "2+2", tap fast → "24"). A stale tap is
+        // a no-op; the debounced recompute refreshes the chip right after.
+        guard let before = proxy.documentContextBeforeInput, before.hasSuffix(decision.expression) else { return }
         for _ in 0..<decision.expression.count { proxy.deleteBackward() }
         proxy.insertText(decision.insertText)
         if UserPrefs.lastResultTape { ResultTape.shared.add(decision.insertText) }

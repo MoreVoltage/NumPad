@@ -152,7 +152,17 @@ final class CustomKeyboardEditorModel: ObservableObject {
     /// this bypass they'd be silently truncated into garbage.
     private func sanitize(_ raw: String) -> String {
         if CustomKeys.palette.contains(raw) || DateTimeTokens.token(fromKey: raw) != nil { return raw }
-        return String(raw.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxKeyLength))
+        var value = raw
+        // Typing over a token-holding slot can reach us as "<token><typed>" when the secure
+        // field appends instead of clearing — treat the typed suffix as the intended
+        // replacement rather than length-capping the concatenation into garbage like "{spa".
+        if value.hasPrefix("{"), let close = value.firstIndex(of: "}"), close < value.index(before: value.endIndex) {
+            let token = String(value[...close])
+            if CustomKeys.palette.contains(token) || DateTimeTokens.token(fromKey: token) != nil {
+                value = String(value[value.index(after: close)...])
+            }
+        }
+        return String(value.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxKeyLength))
     }
 
     private func update(_ section: Section, to value: [String]?) {
@@ -163,9 +173,12 @@ final class CustomKeyboardEditorModel: ObservableObject {
         case .column2: updated.column2 = value
         }
         config = updated
-        // Persist only a keyboard worth rendering; an empty config clears storage so the keyboard
-        // cleanly falls back to the normal layout.
-        if config.hasAnyKeys { store.save(config) } else { store.clear() }
+        // Always persist, including an empty config. Clearing storage on empty made the next
+        // editor open re-seed from the Custom Pack / right-side slots — silently resurrecting
+        // keys the user deliberately deleted. The keyboard extension renders the normal layout
+        // for an empty config anyway (`hasAnyKeys` gate in activeCustomKeyboardConfig), so an
+        // empty stored config behaves identically to none.
+        store.save(config)
         notify()
     }
 }

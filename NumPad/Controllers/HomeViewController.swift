@@ -140,7 +140,7 @@ extension HomeViewController {
                 // purchase surface rather than just another settings entry.
                 cell.textLabel?.font = .preferredFont(for: .body, weight: .semibold)
                 cell.textLabel?.textColor = .primary
-                cell.detailTextLabel?.text = StoreManager.shared.proProduct?.displayPrice ?? "$11.99"
+                cell.detailTextLabel?.text = StoreManager.shared.proProduct?.displayPrice ?? ProductCatalog.fallbackProPrice
             }
         case .privacy:
             cell.imageView?.image = UIImage(named: "darkmode")
