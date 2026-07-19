@@ -9,3 +9,8 @@ NumPad 2.0 kini hadir — kemas kini terbesar sejak pelancaran.
 • Ketinggian papan kekunci lebih besar untuk iPad, termasuk pratetap bersaiz Kiosk baharu untuk penggunaan point-of-sale dan meja hadapan
 • Setiap pembelian kini didayakan Family Sharing
 • Pelbagai penambahbaikan: mikro-interaksi tekanan kekunci, kandungan tembok bayaran yang disegarkan, dan pembetulan kebolehpercayaan dalaman
+
+Turut disertakan dalam 2.0.1:
+• Demo pek interaktif dalam panduan permulaan pertama — lihat setiap pek beraksi sebelum anda memilih
+• Penambahbaikan kebolehpercayaan pembelian dan pemulihan pembelian
+• Pembetulan pepijat di seluruh papan kekunci: susun atur kanan-ke-kiri, pertukaran pek, ulangan kekunci backspace, dan saiz teks kebolehaksesan terbesar

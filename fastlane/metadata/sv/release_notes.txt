@@ -9,3 +9,8 @@ NumPad 2.0 är här — den största uppdateringen sedan lanseringen.
 • Större tangentbordshöjder för iPad, inklusive en ny Kiosk-storlek för kassa- och receptionsanvändning
 • Varje köp har nu familjedelning aktiverad
 • Otaliga finjusteringar: mikrointeraktioner vid tangenttryckning, uppdaterad text för betalväggen och tillförlitlighetsfixar under huven
+
+Också i 2.0.1:
+• Interaktiva paketdemos i förstagångsguiden — se varje paket i aktion innan du väljer
+• Förbättrad tillförlitlighet för köp och återställning av köp
+• Buggfixar i hela tangentbordet: höger-till-vänster-layouter, paketbyte, upprepning av raderingstangenten och de största textstorlekarna för hjälpmedel

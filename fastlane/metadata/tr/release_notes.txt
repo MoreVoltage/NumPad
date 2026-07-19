@@ -9,3 +9,8 @@ NumPad 2.0 burada — lansmandan bu yana en büyük güncelleme.
 • Satış noktası ve ön masa kullanımı için yeni Kiosk boyutu ön ayarı dahil, iPad için daha büyük klavye yükseklikleri
 • Her satın alım artık Family Sharing özellikli
 • Sayısız cila geçişi: tuşa basma mikro etkileşimleri, yenilenmiş ödeme duvarı metni ve arka plan güvenilirlik düzeltmeleri
+
+Ayrıca 2.0.1'de:
+• İlk kullanım turunda etkileşimli paket demoları — seçmeden önce her paketi iş başında görün
+• Satın alma ve geri yükleme güvenilirliği iyileştirmeleri
+• Klavye genelinde hata düzeltmeleri: sağdan sola düzenler, paket değiştirme, geri sil tuşu tekrarı ve en büyük erişilebilirlik metin boyutları

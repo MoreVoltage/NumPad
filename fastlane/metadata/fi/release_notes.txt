@@ -9,3 +9,8 @@ NumPad 2.0 on täällä — suurin päivitys julkaisun jälkeen.
 • Suuremmat näppäimistökorkeudet iPadille, mukana uusi Kioski-kokoinen esiasetus myyntipisteille ja vastaanottoihin
 • Kaikki ostokset tukevat nyt perheen jakamista
 • Lukemattomia hienosäätöjä: näppäinpainalluksen mikrointeraktiot, uusitut ostonäytön tekstit ja luotettavuuskorjauksia konepellin alla
+
+Lisäksi versiossa 2.0.1:
+• Interaktiiviset pakettiesittelyt ensikäytön opastuksessa — näe jokainen paketti toiminnassa ennen valintaasi
+• Ostosten ja palautusten luotettavuusparannuksia
+• Virheenkorjauksia eri puolilla näppäimistöä: oikealta vasemmalle -asettelut, pakettien vaihto, askelpalauttimen toisto ja suurimmat käyttöavun tekstikoot

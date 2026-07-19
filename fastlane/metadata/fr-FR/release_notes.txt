@@ -9,3 +9,8 @@ NumPad 2.0 est là — la plus grande mise à jour depuis le lancement.
 • Des hauteurs de clavier plus grandes pour iPad, dont un nouveau préréglage taille Kiosque pour le point de vente et l'accueil
 • Chaque achat est désormais compatible avec le Partage familial
 • D'innombrables retouches : micro-interactions au toucher des touches, textes de l'écran d'achat renouvelés, et corrections de fiabilité en coulisses
+
+Aussi dans la version 2.0.1 :
+• Démos interactives des packs dans le parcours de premier lancement — découvrez chaque pack en action avant de choisir
+• Fiabilité améliorée des achats et des restaurations d'achats
+• Corrections de bugs dans tout le clavier : dispositions de droite à gauche, changement de pack, répétition de la touche retour arrière, et les plus grandes tailles de texte d'accessibilité

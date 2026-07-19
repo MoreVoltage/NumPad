@@ -9,3 +9,8 @@ Megérkezett a NumPad 2.0 — a legnagyobb frissítés az indulás óta.
 • Nagyobb billentyűzet-magasságok iPadre, köztük egy új Kioszk méretű preset POS és recepciós használatra
 • Minden vásárlás mostantól támogatja a Családmegosztást
 • Számtalan finomítás: billentyűleütés mikrointerakciók, frissített fizetőfal szövegek, és a motorháztető alatti megbízhatósági javítások
+
+Szintén a 2.0.1-ben:
+• Interaktív csomagdemók az első indítási bemutatóban — nézd meg működés közben az összes csomagot, mielőtt választasz
+• Megbízhatóbb vásárlás és visszaállítás
+• Hibajavítások a billentyűzet egészében: jobbról balra írt elrendezések, csomagváltás, a törlésbillentyű ismétlése és a kisegítő lehetőségek legnagyobb szövegméretei

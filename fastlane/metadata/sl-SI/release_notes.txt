@@ -9,3 +9,8 @@ NumPad 2.0 je tukaj — največja posodobitev od izdaje.
 • Večje višine tipkovnice za iPad, vključno z novo prednastavitvijo velikosti Kiosk za prodajna mesta in recepcije
 • Vsak nakup ima zdaj omogočeno družinsko delitev
 • Številne izboljšave: mikrointerakcije ob pritisku tipk, prenovljeno besedilo plačilne pregrade in popravki zanesljivosti pod pokrovom
+
+Tudi v 2.0.1:
+• Interaktivne predstavitve paketov v uvodnem vodniku — oglej si vsak paket v akciji, preden izbereš
+• Izboljšana zanesljivost nakupov in obnovitev nakupov
+• Popravki napak po vsej tipkovnici: postavitve od desne proti levi, preklapljanje paketov, ponavljanje tipke za brisanje in največje velikosti besedila za dostopnost

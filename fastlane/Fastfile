@@ -33,6 +33,7 @@ platform :ios do
     build_app(scheme: 'NumPad', export_method: 'app-store')
 
     upload_to_testflight(
+      **app_store_connect_key,
       skip_waiting_for_build_processing: true,
       # Distribute to the external/internal groups configured in App Store Connect.
       # Configure groups via the TESTFLIGHT_GROUPS env var if desired.
@@ -51,7 +52,7 @@ platform :ios do
     deliver(
       **app_store_connect_key,
       app_identifier: 'com.morevoltage.NumPad',
-      app_version: '1.8.1',
+      app_version: '2.0.1',
       metadata_path: './fastlane/metadata',
       skip_binary_upload: true,
       skip_screenshots: true,
@@ -71,7 +72,7 @@ platform :ios do
     deliver(
       **app_store_connect_key,
       app_identifier: 'com.morevoltage.NumPad',
-      app_version: '1.8.1',
+      app_version: '2.0.1',
       screenshots_path: './fastlane/screenshots',
       skip_binary_upload: true,
       skip_metadata: true,
@@ -89,7 +90,7 @@ platform :ios do
     deliver(
       **app_store_connect_key,
       app_identifier: 'com.morevoltage.NumPad',
-      app_version: '1.8.1',
+      app_version: '2.0.1',
       metadata_path: './fastlane/metadata',
       screenshots_path: './fastlane/screenshots',
       skip_binary_upload: true,
@@ -118,11 +119,41 @@ platform :ios do
     deliver(
       **app_store_connect_key,
       app_identifier: 'com.morevoltage.NumPad',
-      app_version: '1.8.1',
+      app_version: '2.0.1',
       metadata_path: './fastlane/metadata',
       screenshots_path: './fastlane/screenshots',
       skip_binary_upload: true,
       overwrite_screenshots: true,
+      submit_for_review: false,
+      run_precheck_before_submit: false,
+      force: true
+    )
+  end
+
+  #
+  # 2.0.1 release prep: build the binary (v2.0.1, build 14), push it to TestFlight, then stage
+  # the localized 2.0.1 metadata — including the updated release notes covering the new
+  # onboarding, the bug-fix sweep, and the UX polish — on App Store Connect.
+  #
+  # Screenshots are deliberately NOT touched: the live 1.8-era set stays until a fresh 2.0
+  # screenshot pass exists (marketing/setup_fastlane_screenshots.py). Nothing is submitted for
+  # review — the final "Submit for Review" click (and phased-release choice, recommended in
+  # docs/releases/2.0.1.md) stays with you.
+  #
+  lane :release_2_0_1 do
+    build_app(scheme: 'NumPad', export_method: 'app-store')
+    upload_to_testflight(
+      **app_store_connect_key,
+      skip_waiting_for_build_processing: true,
+      groups: ENV['TESTFLIGHT_GROUPS']&.split(',')
+    )
+    deliver(
+      **app_store_connect_key,
+      app_identifier: 'com.morevoltage.NumPad',
+      app_version: '2.0.1',
+      metadata_path: './fastlane/metadata',
+      skip_binary_upload: true,
+      skip_screenshots: true,
       submit_for_review: false,
       run_precheck_before_submit: false,
       force: true

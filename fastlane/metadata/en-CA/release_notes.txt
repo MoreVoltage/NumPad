@@ -9,3 +9,8 @@ NumPad 2.0 is here — the biggest update since launch.
 • Bigger keyboard heights for iPad, including a new Kiosk-sized preset for point-of-sale and front-desk use
 • Every purchase is now Family Sharing enabled
 • Countless polish passes: key-press micro-interactions, refreshed paywall copy, and under-the-hood reliability fixes
+
+Also in 2.0.1:
+• Interactive pack demos in the welcome tour — see every pack in action before you choose
+• Purchase and restore reliability improvements
+• Bug fixes across the keyboard: right-to-left layouts, pack switching, backspace repeat, and the largest accessibility text sizes

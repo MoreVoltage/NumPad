@@ -9,3 +9,8 @@ NumPad 2.0 đã có mặt — bản cập nhật lớn nhất kể từ khi ra m
 • Chiều cao bàn phím lớn hơn cho iPad, bao gồm cấu hình cỡ Kiosk mới cho điểm bán và quầy lễ tân
 • Mọi lần mua giờ đã hỗ trợ Family Sharing
 • Vô số cải tiến nhỏ: hiệu ứng vi tương tác khi nhấn phím, nội dung paywall được làm mới, và các bản vá độ ổn định bên trong
+
+Ngoài ra trong 2.0.1:
+• Demo gói tương tác trong hướng dẫn lần đầu — xem từng gói hoạt động thực tế trước khi bạn chọn
+• Cải thiện độ tin cậy khi mua và khôi phục giao dịch mua
+• Sửa lỗi trên toàn bàn phím: bố cục phải-sang-trái, chuyển đổi gói, lặp phím xóa, và các cỡ chữ trợ năng lớn nhất

@@ -9,3 +9,8 @@ NumPad 2.0 je tu — najväčšia aktualizácia od spustenia.
 • Väčšie výšky klávesnice pre iPad vrátane novej predvoľby veľkosti Kiosk pre predajné miesta a recepcie
 • Každý nákup má teraz aktivované Family Sharing
 • Množstvo vylepšení: mikrointerakcie pri stláčaní klávesov, obnovený text paywallu a opravy spoľahlivosti pod kapotou
+
+Tiež vo verzii 2.0.1:
+• Interaktívne ukážky balíkov v úvodnom sprievodcovi — pozri si každý balík v akcii, než si vyberieš
+• Vylepšená spoľahlivosť nákupov a obnovenia nákupov
+• Opravy chýb naprieč klávesnicou: rozloženia sprava doľava, prepínanie balíkov, opakovanie klávesu backspace a najväčšie veľkosti textu prístupnosti

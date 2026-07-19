@@ -9,3 +9,8 @@ NumPad 2.0 telah tiba — pembaruan terbesar sejak peluncuran.
 • Tinggi keyboard yang lebih besar untuk iPad, termasuk preset ukuran Kiosk baru untuk point-of-sale dan front-desk
 • Setiap pembelian sekarang mendukung Family Sharing
 • Berbagai penyempurnaan: mikro-interaksi saat menekan tombol, teks paywall yang diperbarui, dan perbaikan keandalan di balik layar
+
+Juga di 2.0.1:
+• Demo paket interaktif di tur pengenalan — lihat setiap paket beraksi sebelum Anda memilih
+• Peningkatan keandalan pembelian dan pemulihan pembelian
+• Perbaikan bug di seluruh keyboard: tata letak kanan-ke-kiri, pergantian paket, pengulangan tombol backspace, dan ukuran teks aksesibilitas terbesar

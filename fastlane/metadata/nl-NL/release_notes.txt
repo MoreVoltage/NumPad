@@ -9,3 +9,8 @@ NumPad 2.0 is er — de grootste update sinds de lancering.
 • Grotere toetsenbordhoogtes voor iPad, inclusief een nieuwe Kiosk-formaat-preset voor point-of-sale en baliegebruik
 • Elke aankoop is nu Family Sharing-geschikt
 • Talloze verbeteringen: microinteracties bij toetsaanslagen, vernieuwde teksten voor de betaalmuur, en onderliggende betrouwbaarheidsfixes
+
+Ook in 2.0.1:
+• Interactieve pack-demo's in de introductie — bekijk elk pack in actie voordat je kiest
+• Betrouwbaarheidsverbeteringen bij aankopen en herstel van aankopen
+• Bugfixes in het hele toetsenbord: rechts-naar-links-indelingen, wisselen van pack, herhaling van de backspace-toets, en de grootste toegankelijkheidstekstgrootten

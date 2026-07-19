@@ -9,3 +9,8 @@ NumPad 2.0 ja és aquí — la major actualització des del llançament.
 • Alçades de teclat més grans per a l'iPad, incloent-hi un nou preset de mida Kiosk per a punts de venda i recepció
 • Ara cada compra és compatible amb Compartició familiar
 • Incomptables retocs: micro-interaccions en prémer tecles, text de pantalla de compra renovat, i correccions de fiabilitat internes
+
+També en la 2.0.1:
+• Demos interactives dels packs al tutorial inicial — mira cada pack en acció abans de triar
+• Millores de fiabilitat en les compres i les restauracions
+• Correccions d'errors a tot el teclat: disposicions de dreta a esquerra, canvi de pack, repetició de la tecla d'esborrar, i les mides de text d'accessibilitat més grans

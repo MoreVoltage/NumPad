@@ -9,3 +9,8 @@ NumPad 2.0 este aici — cea mai mare actualizare de la lansare.
 • Înălțimi de tastatură mai mari pentru iPad, inclusiv o nouă presetare de mărime Chioșc pentru punctele de vânzare și recepții
 • Fiecare achiziție are acum Family Sharing activat
 • Numeroase îmbunătățiri: micro-interacțiuni la apăsarea tastelor, text de paywall reînnoit și remedieri de fiabilitate sub capotă
+
+Tot în 2.0.1:
+• Demonstrații interactive ale pachetelor în ghidul de prim contact — vezi fiecare pachet în acțiune înainte să alegi
+• Fiabilitate îmbunătățită la cumpărături și restaurări
+• Remedieri de erori în întreaga tastatură: aranjamente de la dreapta la stânga, comutarea pachetelor, repetarea tastei de ștergere și cele mai mari dimensiuni de text pentru accesibilitate

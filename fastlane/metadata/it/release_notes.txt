@@ -9,3 +9,8 @@ NumPad 2.0 è arrivato — il più grande aggiornamento da sempre.
 • Altezze tastiera più ampie per iPad, incluso un nuovo formato Chiosco per punti vendita e reception
 • Ogni acquisto è ora compatibile con la Condivisione famiglia
 • Innumerevoli rifiniture: micro-interazioni sui tasti, testi del paywall aggiornati e correzioni di stabilità sotto il cofano
+
+Inoltre nella 2.0.1:
+• Demo interattive dei pacchetti nel tour del primo avvio — guarda ogni pacchetto in azione prima di scegliere
+• Maggiore affidabilità negli acquisti e nel ripristino degli acquisti
+• Correzioni di bug in tutta la tastiera: layout da destra a sinistra, cambio pacchetto, ripetizione del tasto di cancellazione e le dimensioni testo più grandi di Accessibilità
