@@ -28,6 +28,12 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         }
     }
 
+    func sceneWillEnterForeground(_ scene: UIScene) {
+        // Under the UIScene lifecycle UIKit never calls AppDelegate.applicationWillEnterForeground,
+        // so the foreground work is driven from here (see AppDelegate.handleWillEnterForeground).
+        (UIApplication.shared.delegate as? AppDelegate)?.handleWillEnterForeground()
+    }
+
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
         guard let url = URLContexts.first?.url else { return }
         handleDeepLink(url)

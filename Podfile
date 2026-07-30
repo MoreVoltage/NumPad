@@ -15,6 +15,7 @@ abstract_target 'SharedDependencies' do
 
     target 'NumPad' do
         pod 'FirebaseAnalytics'
+        pod 'FirebaseMessaging'
         pod 'GoogleUtilities'
         pod 'FirebaseCrashlytics'
         pod 'FirebasePerformance'

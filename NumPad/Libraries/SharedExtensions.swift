@@ -151,6 +151,8 @@ enum Constants: String {
     case firstV2LaunchTimestamp, earlyBirdEligibleUser, earlyBirdInitialized
     // Whether the in-app notifications pre-prompt has been shown (gates the system dialog; shown once).
     case updatesPrepromptShown
+    // Remote push: the last FCM registration token and PushTokenSync's delivery bookkeeping.
+    case fcmRegistrationToken, pushTokenSyncFingerprint, pushTokenSyncPending
     // Experimental feature flags — all OFF by default, surfaced for toggling only in
     // DEBUG/TestFlight builds (see FeatureFlags). Stored in the app group so the keyboard
     // extension reads the same value the app writes.
@@ -178,6 +180,10 @@ enum Constants: String {
     case newBuyerUpsellTriggerPending
     // Session-count milestone upsell (RC `upsell_after_sessions`), shown at most once.
     case sessionCount, sessionMilestoneUpsellShown
+    // What's New campaign (local notifications + Features Guide wizard + 24h review prompt).
+    // App target only — see WhatsNewCampaign / WhatsNewPreprompt.
+    case whatsNewCampaignID, whatsNewOpenedAt, whatsNewReviewPrompted, whatsNewPrepromptShown, whatsNewPreparedCampaignID
+    case whatsNewChipDismissedCampaignID
     // Keyboard lock-funnel counters (extension has no Firebase); flushed to one analytics event
     // per app foreground.
     case lockImpressions, lockedKeyTaps, storeDeeplinkOpens
@@ -1741,18 +1747,52 @@ struct RemoteConfigManager {
             // true: the DARK posture lives in the local ff* flag (OFF by default, forced off in
             // App Store builds — Cerence patent US 7,706,616, active through 2026-12-21); the
             // remote side only exists to kill a bad DEBUG/TestFlight cohort server-side.
-            "qwerty_glide_typing_enabled": true as NSObject
+            "qwerty_glide_typing_enabled": true as NSObject,
+            // Backend endpoint for FCM registration-token delivery (see PushTokenSync). Empty by
+            // default: token sync stays inert until an https URL is published in the Firebase
+            // console, so this ships safely ahead of the backend.
+            "push_token_sync_endpoint": "" as NSObject
         ]
         rc.setDefaults(defaults)
     }
 
     func fetchAndActivate() {
-        rc.fetchAndActivate(completionHandler: { _, _ in
+        fetchAndActivate(expirationDuration: nil, completion: nil)
+    }
+
+    /// Fetch + activate, reporting whether activation actually installed a **new** config.
+    ///
+    /// Deliberately `fetch` + `activate` rather than `fetchAndActivate`: the combined call's
+    /// `.successFetchedFromRemote` only means "no error", so it is returned for a throttled,
+    /// network-free, entirely-unchanged fetch too. Only `activate`'s `changed` flag distinguishes
+    /// new config from cached — and the silent-push handler needs that distinction to report an
+    /// honest `UIBackgroundFetchResult` (claiming `.newData` every wake gets the app throttled
+    /// out of iOS's background-launch budget).
+    ///
+    /// - Parameters:
+    ///   - expirationDuration: cache TTL override, in seconds. Pass `0` from the silent-push path
+    ///     to bypass Firebase's 12h default `minimumFetchInterval`, which would otherwise serve a
+    ///     background wake from cache without ever hitting the network — defeating the whole point
+    ///     of pushing a kill switch. `nil` keeps the default interval for ordinary launches.
+    ///   - completion: called on the Firebase callback queue.
+    func fetchAndActivate(expirationDuration: TimeInterval?, completion: ((Bool) -> Void)?) {
+        let rc = self.rc
+        let finish: (Bool) -> Void = { changed in
             RemoteConfigManager.shared.mirrorLiveMathPreviewKillSwitch()
             RemoteConfigManager.shared.mirrorKeyPressAnimationKillSwitch()
             RemoteConfigManager.shared.mirrorFullKeyboardKillSwitch()
             RemoteConfigManager.shared.mirrorQwertyGlideKillSwitch()
-        })
+            completion?(changed)
+        }
+        let onFetch: (RemoteConfigFetchStatus, Error?) -> Void = { status, _ in
+            guard status == .success else { finish(false); return }
+            rc.activate { changed, _ in finish(changed) }
+        }
+        if let ttl = expirationDuration {
+            rc.fetch(withExpirationDuration: ttl, completionHandler: onFetch)
+        } else {
+            rc.fetch(completionHandler: onFetch)
+        }
     }
 
     /// Mirrors the NumPad Type RC kill switch into the shared app group, exactly like the two
@@ -1852,6 +1892,11 @@ struct RemoteConfigManager {
     /// Production kill switch for the interactive first-run onboarding — app-side only, like
     /// `appIntentsEnabled` above (onboarding never runs in the Keyboard extension).
     var onboardingEnabled: Bool { rc["onboarding_enabled"].boolValue }
+    /// Backend endpoint `PushTokenSync` POSTs FCM registration tokens to. Empty (the default)
+    /// keeps token sync completely inert — no network, no retries — so this can ship before the
+    /// backend exists, and the backend can be moved or killed without an App Store release.
+    /// Must be https; anything else is ignored.
+    var pushTokenSyncEndpoint: String { rc["push_token_sync_endpoint"].stringValue }
 }
 #else
 // Fallback stub for targets without Remote Config (e.g., the Keyboard extension)
@@ -1860,6 +1905,7 @@ struct RemoteConfigManager {
     static func start() { _ = Analytics.start }
     func configureDefaults() {}
     func fetchAndActivate() {}
+    func fetchAndActivate(expirationDuration: TimeInterval?, completion: ((Bool) -> Void)?) { completion?(false) }
     var priceCopy: String { "" }
     var defaultTheme: KeyboardTheme { .white }
     var defaultPack: KeyboardType { .default }
@@ -1869,6 +1915,8 @@ struct RemoteConfigManager {
     var firstRunUpsellEnabled: Bool { true }
     var upsellAfterSessions: Int { 8 }
     var earlyBirdWindowHours: Double { 72 }
+    // The keyboard extension never registers for remote push, so token sync is always off here.
+    var pushTokenSyncEndpoint: String { "" }
     // Not consumed in the extension (the drag-reorder editor is app-side only), but stubbed for
     // symmetry with the real implementation above.
     var customKeyboardDragReorderEnabled: Bool { true }

@@ -115,6 +115,7 @@
 		778A1D246D4278C5489BB0C6 /* DashboardViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5CD3AE81EB1B45D6AF0CDFE0 /* DashboardViewController.swift */; };
 		7A25E73E4B846457F4C61E23 /* QwertyPunctuationRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4B33DED361CBC579DD72172 /* QwertyPunctuationRules.swift */; };
 		7A38ACDB0261B6D8EB91BDB1 /* QwertyKeyboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1F0C71264C8232B33921153 /* QwertyKeyboardView.swift */; };
+		7A7000010000000000000002 /* IPadSettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A7000010000000000000001 /* IPadSettingsTests.swift */; };
 		7C571F4B8D6F4AE981C104CE /* SessionMilestone.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF0C788176FE4D8483A50C66 /* SessionMilestone.swift */; };
 		7C9E42D074A7AD7D0271D85E /* QwertySetupViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76797A20C1222C862C9B412D /* QwertySetupViewController.swift */; };
 		7E3DAFAFA8DA15D21A86A28C /* QwertyThemePaletteTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8A8D083D7D1AF0E1FD6DB76 /* QwertyThemePaletteTests.swift */; };
@@ -169,7 +170,6 @@
 		9872A0AE4D8BA003D17C557D /* KeyboardProfileStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C472D149BFD12C15E0714546 /* KeyboardProfileStoreTests.swift */; };
 		99051C21168F8861DDE4BFFD /* typos_wiki_en.tsv in Resources */ = {isa = PBXBuildFile; fileRef = 6E6636FD67EA8EE504F28D7B /* typos_wiki_en.tsv */; };
 		991029F382711EFEA96F322F /* DeepLinkRouterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C38F9F19F784C2C38C52D64E /* DeepLinkRouterTests.swift */; };
-		7A7000010000000000000002 /* IPadSettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A7000010000000000000001 /* IPadSettingsTests.swift */; };
 		99B999E2B988F05EEB75E6DA /* CustomKeyboardConfigTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70491740CBABB1B2F1621DF9 /* CustomKeyboardConfigTests.swift */; };
 		9A6D7CD3735176ED7F980E4F /* QwertyBackspacePolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1C506A269A41253AD228FB8 /* QwertyBackspacePolicyTests.swift */; };
 		9AA4BE6B2A8061CA55F88840 /* DebugTypingViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9E3BD63809FBBE4299EBE47 /* DebugTypingViewController.swift */; };
@@ -298,6 +298,15 @@
 		FC61A57267192DDBF8067459 /* KeyboardProfileMigrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA32F35131BEDE7A8928B01D /* KeyboardProfileMigrationTests.swift */; };
 		FD10635A0B1DA1C7EE9D4FB3 /* DoubleSpacePeriod.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CF7061EF956EA25DEBBB584 /* DoubleSpacePeriod.swift */; };
 		FD30862F7F30956FDA15B85D /* QwertyTypeSmokeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93811248BACCC9D91DFFF6DE /* QwertyTypeSmokeTests.swift */; };
+		PUSH0B11E000000000000A1 /* PushRegistration.swift in Sources */ = {isa = PBXBuildFile; fileRef = PUSH0F11E00000000000001 /* PushRegistration.swift */; };
+		PUSH0B11E000000000000A2 /* PushTokenSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = PUSH0F11E00000000000002 /* PushTokenSync.swift */; };
+		WNC0B11E0000000000000001 /* WhatsNewCampaign.swift in Sources */ = {isa = PBXBuildFile; fileRef = WNC0F11E0000000000000001 /* WhatsNewCampaign.swift */; };
+		WNCTB11E000000000000001 /* WhatsNewCampaignTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = WNCTF11E000000000000001 /* WhatsNewCampaignTests.swift */; };
+		WNP0B11E0000000000000001 /* WhatsNewPreprompt.swift in Sources */ = {isa = PBXBuildFile; fileRef = WNP0F11E0000000000000001 /* WhatsNewPreprompt.swift */; };
+		WNPC0B11E000000000000K1 /* WhatsNewPromoChipView.swift in Sources */ = {isa = PBXBuildFile; fileRef = WNPC0F11E0000000000001 /* WhatsNewPromoChipView.swift */; };
+		WNPR0B11E000000000000A1 /* WhatsNewPromo.swift in Sources */ = {isa = PBXBuildFile; fileRef = WNPR0F11E00000000000001 /* WhatsNewPromo.swift */; };
+		WNPR0B11E000000000000K1 /* WhatsNewPromo.swift in Sources */ = {isa = PBXBuildFile; fileRef = WNPR0F11E00000000000001 /* WhatsNewPromo.swift */; };
+		WNPT0B11E0000000000001 /* WhatsNewPromoTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = WNPT0F11E0000000000001 /* WhatsNewPromoTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -428,6 +437,7 @@
 		73CFA9EB3696E071E48AA614 /* QwertyEvalHarnessTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = QwertyEvalHarnessTests.swift; sourceTree = "<group>"; };
 		76797A20C1222C862C9B412D /* QwertySetupViewController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = QwertySetupViewController.swift; sourceTree = "<group>"; };
 		78ADAE9B6D9F597A13B17C94 /* QwertyPackFamilyTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = QwertyPackFamilyTests.swift; sourceTree = "<group>"; };
+		7A7000010000000000000001 /* IPadSettingsTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = IPadSettingsTests.swift; sourceTree = "<group>"; };
 		7B1A4E0F795C89B64DF6E142 /* ManagedProfileConfigurationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ManagedProfileConfigurationTests.swift; sourceTree = "<group>"; };
 		7C7812C47C412CD8385F3B32 /* KeyboardProfile.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = KeyboardProfile.swift; sourceTree = "<group>"; };
 		7C9C744F1249B1757256F9D2 /* Pods_SharedDependencies_KeyboardType.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_SharedDependencies_KeyboardType.framework; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -533,7 +543,6 @@
 		C10D5A000000000000000001 /* CloudSyncProfilesTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CloudSyncProfilesTests.swift; sourceTree = "<group>"; };
 		C1C6CFC8DF7639C1A2581424 /* KeyboardProfileFactory.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = KeyboardProfileFactory.swift; sourceTree = "<group>"; };
 		C38F9F19F784C2C38C52D64E /* DeepLinkRouterTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DeepLinkRouterTests.swift; sourceTree = "<group>"; };
-		7A7000010000000000000001 /* IPadSettingsTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = IPadSettingsTests.swift; sourceTree = "<group>"; };
 		C3B2B406EC888794EECDE48F /* Monetization+FullKeyboard.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "Monetization+FullKeyboard.swift"; sourceTree = "<group>"; };
 		C3DAF604E8B5C127D9F30A64 /* QwertyNextWordPredictorTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = QwertyNextWordPredictorTests.swift; sourceTree = "<group>"; };
 		C472D149BFD12C15E0714546 /* KeyboardProfileStoreTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = KeyboardProfileStoreTests.swift; sourceTree = "<group>"; };
@@ -664,6 +673,14 @@
 		FB8E6B1F80194BF2BB27F9CF /* StoreViewController+Hero.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "StoreViewController+Hero.swift"; sourceTree = "<group>"; };
 		FBC00D3139C6EBDAF3464470 /* QwertyKeyGeometryTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = QwertyKeyGeometryTests.swift; sourceTree = "<group>"; };
 		FF7FDE04C8013D622ED2D363 /* KeyboardThemeTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = KeyboardThemeTests.swift; sourceTree = "<group>"; };
+		PUSH0F11E00000000000001 /* PushRegistration.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PushRegistration.swift; sourceTree = "<group>"; };
+		PUSH0F11E00000000000002 /* PushTokenSync.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PushTokenSync.swift; sourceTree = "<group>"; };
+		WNC0F11E0000000000000001 /* WhatsNewCampaign.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WhatsNewCampaign.swift; sourceTree = "<group>"; };
+		WNCTF11E000000000000001 /* WhatsNewCampaignTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WhatsNewCampaignTests.swift; sourceTree = "<group>"; };
+		WNP0F11E0000000000000001 /* WhatsNewPreprompt.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WhatsNewPreprompt.swift; sourceTree = "<group>"; };
+		WNPC0F11E0000000000001 /* WhatsNewPromoChipView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WhatsNewPromoChipView.swift; sourceTree = "<group>"; };
+		WNPR0F11E00000000000001 /* WhatsNewPromo.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WhatsNewPromo.swift; sourceTree = "<group>"; };
+		WNPT0F11E0000000000001 /* WhatsNewPromoTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WhatsNewPromoTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -843,6 +860,7 @@
 				AAAAAAA60000000000000007 /* ConversionView.swift */,
 				AAAAAAA60000000000000008 /* ResultTapeView.swift */,
 				AAAAAAA9000000000000007 /* MathPreviewChipView.swift */,
+				WNPC0F11E0000000000001 /* WhatsNewPromoChipView.swift */,
 				F4B5F183207059450047CB1D /* Button.swift */,
 				8B6C1D601E72528C00D77A23 /* Cell.swift */,
 				8B6C1D611E72528C00D77A23 /* InputView.swift */,
@@ -937,6 +955,7 @@
 				F47117D625095E86006BA0EC /* Base */,
 				9F813465EEA8CF5ACDC5514C /* FeaturesGuideViewController.swift */,
 				56EBA64524233292FCF2105A /* UpdatesPreprompt.swift */,
+				WNP0F11E0000000000000001 /* WhatsNewPreprompt.swift */,
 				08DAA3A1DA48F08F646C18A4 /* SnippetEditorViewController.swift */,
 				E2BC006793A4A4E03B605904 /* CustomKeyboardEditorViewController.swift */,
 				B9E3BD63809FBBE4299EBE47 /* DebugTypingViewController.swift */,
@@ -969,6 +988,10 @@
 				5D0327AD184CA0331D2C39DA /* EarlyBird.swift */,
 				0DEB093D8BAC4D40BFDF089F /* KeyboardEnablementTracker.swift */,
 				EF0C788176FE4D8483A50C66 /* SessionMilestone.swift */,
+				WNC0F11E0000000000000001 /* WhatsNewCampaign.swift */,
+				WNPR0F11E00000000000001 /* WhatsNewPromo.swift */,
+				PUSH0F11E00000000000001 /* PushRegistration.swift */,
+				PUSH0F11E00000000000002 /* PushTokenSync.swift */,
 				EDF313DA598446368445BEEE /* LockFunnelCounters.swift */,
 				AAAAAAA9000000000000001 /* MathPreview.swift */,
 				AAAAAAA9000000000000004 /* MathPreviewCounters.swift */,
@@ -1090,6 +1113,8 @@
 				C38F9F19F784C2C38C52D64E /* DeepLinkRouterTests.swift */,
 				7A7000010000000000000001 /* IPadSettingsTests.swift */,
 				39A5422031C2B6244B350AC7 /* IPadLaunchOrchestrationTests.swift */,
+				WNCTF11E000000000000001 /* WhatsNewCampaignTests.swift */,
+				WNPT0F11E0000000000001 /* WhatsNewPromoTests.swift */,
 				9416B193652EE562BA681979 /* QwertyConfidenceGateSweepTests.swift */,
 				B085F115D0FEA1C459F0B085 /* ProfileImportCoordinatorTests.swift */,
 				EC393A1D19ADC6A20BE0CACE /* ManagedProfileCoordinatorTests.swift */,
@@ -1285,6 +1310,9 @@
 							com.apple.InAppPurchase = {
 								enabled = 0;
 							};
+							com.apple.Push = {
+								enabled = 1;
+							};
 						};
 					};
 					8B73C6A21E5A50EC006ED423 = {
@@ -1433,6 +1461,7 @@
 				"${PODS_CONFIGURATION_BUILD_DIR}/FirebaseCoreInternal/FirebaseCoreInternal_Privacy.bundle",
 				"${PODS_CONFIGURATION_BUILD_DIR}/FirebaseCrashlytics/FirebaseCrashlytics_Privacy.bundle",
 				"${PODS_CONFIGURATION_BUILD_DIR}/FirebaseInstallations/FirebaseInstallations_Privacy.bundle",
+				"${PODS_CONFIGURATION_BUILD_DIR}/FirebaseMessaging/FirebaseMessaging_Privacy.bundle",
 				"${PODS_CONFIGURATION_BUILD_DIR}/FirebaseRemoteConfig/FirebaseRemoteConfig_Privacy.bundle",
 				"${PODS_CONFIGURATION_BUILD_DIR}/GoogleDataTransport/GoogleDataTransport_Privacy.bundle",
 				"${PODS_CONFIGURATION_BUILD_DIR}/GoogleUtilities/GoogleUtilities_Privacy.bundle",
@@ -1449,6 +1478,7 @@
 				"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/FirebaseCoreInternal_Privacy.bundle",
 				"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/FirebaseCrashlytics_Privacy.bundle",
 				"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/FirebaseInstallations_Privacy.bundle",
+				"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/FirebaseMessaging_Privacy.bundle",
 				"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/FirebaseRemoteConfig_Privacy.bundle",
 				"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/GoogleDataTransport_Privacy.bundle",
 				"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/GoogleUtilities_Privacy.bundle",
@@ -1589,6 +1619,8 @@
 				991029F382711EFEA96F322F /* DeepLinkRouterTests.swift in Sources */,
 				7A7000010000000000000002 /* IPadSettingsTests.swift in Sources */,
 				553B8E09B052BF13F303AF71 /* IPadLaunchOrchestrationTests.swift in Sources */,
+				WNCTB11E000000000000001 /* WhatsNewCampaignTests.swift in Sources */,
+				WNPT0B11E0000000000001 /* WhatsNewPromoTests.swift in Sources */,
 				319A5BCB19AEC900A258F059 /* QwertyConfidenceGateSweepTests.swift in Sources */,
 				44FEF7C811D5F28E3B758295 /* ProfileImportCoordinatorTests.swift in Sources */,
 				8DB97171066F3A06C20C8FE1 /* ManagedProfileCoordinatorTests.swift in Sources */,
@@ -1647,11 +1679,16 @@
 				2DAA686047F4E1A512D8A2F3 /* EarlyBird.swift in Sources */,
 				8173E2B6C1054F5B9B035FB2 /* KeyboardEnablementTracker.swift in Sources */,
 				7C571F4B8D6F4AE981C104CE /* SessionMilestone.swift in Sources */,
+				WNC0B11E0000000000000001 /* WhatsNewCampaign.swift in Sources */,
+				WNPR0B11E000000000000A1 /* WhatsNewPromo.swift in Sources */,
+				PUSH0B11E000000000000A1 /* PushRegistration.swift in Sources */,
+				PUSH0B11E000000000000A2 /* PushTokenSync.swift in Sources */,
 				2503F6C3331149FDABF015A4 /* LockFunnelCounters.swift in Sources */,
 				AAAAAAA9000000000000002 /* MathPreview.swift in Sources */,
 				AAAAAAA9000000000000005 /* MathPreviewCounters.swift in Sources */,
 				34B2CD11E6614026A9539514 /* PriceAnchoring.swift in Sources */,
 				B2549AB9C54CC0EDDFF64F26 /* UpdatesPreprompt.swift in Sources */,
+				WNP0B11E0000000000000001 /* WhatsNewPreprompt.swift in Sources */,
 				A5475CF40830A95B9AB5A50B /* SnippetEditorViewController.swift in Sources */,
 				0F33DDD42FFF4134A560ACA1 /* CustomKeysView.swift in Sources */,
 				2F12955A52055A2E58675CC6 /* Handedness.swift in Sources */,
@@ -1757,6 +1794,7 @@
 				8B9C374D1E8509BF00E100E7 /* Keyboard.swift in Sources */,
 				F4B5F184207059450047CB1D /* Button.swift in Sources */,
 				8B77C1651E72021E000A9750 /* SharedExtensions.swift in Sources */,
+				WNPR0B11E000000000000K1 /* WhatsNewPromo.swift in Sources */,
 				854965832B8640A8911A0434 /* LockFunnelCounters.swift in Sources */,
 				AAAAAAA9000000000000003 /* MathPreview.swift in Sources */,
 				AAAAAAA9000000000000006 /* MathPreviewCounters.swift in Sources */,
@@ -1768,6 +1806,7 @@
 				AAAAAAA60000000000000017 /* ConversionView.swift in Sources */,
 				AAAAAAA60000000000000018 /* ResultTapeView.swift in Sources */,
 				AAAAAAA9000000000000008 /* MathPreviewChipView.swift in Sources */,
+				WNPC0B11E000000000000K1 /* WhatsNewPromoChipView.swift in Sources */,
 				8B6C1D621E72528C00D77A23 /* Extensions.swift in Sources */,
 				8B73C6A61E5A50EC006ED423 /* KeyboardViewController.swift in Sources */,
 				8B6C1D651E72528C00D77A23 /* Cell.swift in Sources */,
