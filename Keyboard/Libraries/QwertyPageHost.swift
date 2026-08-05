@@ -1315,8 +1315,9 @@ final class QwertyPageHost: NSObject {
 
     private func reloadEmojiSearchKeys(query: String) {
         let resultKeys: [QwertyKey]
-        if let catalog = emojiCatalog, let search = emojiSearchIndex {
-            let indices = search.results(for: query)
+        if let catalog = emojiCatalog, let search = emojiSearchIndex, let emojiView {
+            let ranked = search.allResults(for: query)
+            let indices = Array(emojiView.projectedFamilyRootIndices(from: ranked).prefix(10))
             let width = indices.isEmpty ? 1 : 10.0 / Double(indices.count)
             resultKeys = indices.compactMap { index in
                 guard catalog.entries.indices.contains(index) else { return nil }

@@ -125,6 +125,8 @@ final class EmojiKeyboardView: UIView {
     private(set) var lastAccessibilityFocusTarget: AnyObject?
 
     private let items: [EmojiKeyboardItem]
+    private let itemPositionByCatalogIndex: [Int: Int]
+    private let familyRootByCatalogIndex: [Int: Int]
     private var recents: [EmojiKeyboardItem]
     private let toolbar = UIView()
     private let categoryScrollView = UIScrollView()
@@ -136,6 +138,19 @@ final class EmojiKeyboardView: UIView {
     init(items: [EmojiKeyboardItem], recents: [String]) {
         self.items = items
         let bySequence = Dictionary(uniqueKeysWithValues: items.map { ($0.sequence, $0) })
+        itemPositionByCatalogIndex = Dictionary(uniqueKeysWithValues: items.enumerated().map {
+            ($0.element.catalogIndex, $0.offset)
+        })
+        var familyRoots = Dictionary(uniqueKeysWithValues: items.map {
+            ($0.catalogIndex, $0.catalogIndex)
+        })
+        for base in items where !base.variants.isEmpty {
+            for variant in base.variants {
+                guard let variantItem = bySequence[variant.sequence] else { continue }
+                familyRoots[variantItem.catalogIndex] = base.catalogIndex
+            }
+        }
+        familyRootByCatalogIndex = familyRoots
         var seen = Set<String>()
         self.recents = recents.compactMap { sequence in
             guard seen.insert(sequence).inserted else { return nil }
@@ -227,7 +242,10 @@ final class EmojiKeyboardView: UIView {
         case .recents:
             visibleItems = recents
         case .catalog(let catalogCategory):
-            visibleItems = items.filter { $0.category == catalogCategory }
+            visibleItems = items.filter {
+                $0.category == catalogCategory
+                    && familyRootByCatalogIndex[$0.catalogIndex] == $0.catalogIndex
+            }
         case .filtered:
             break
         }
@@ -236,9 +254,24 @@ final class EmojiKeyboardView: UIView {
 
     func showFiltered(catalogIndices: [Int], query: String, moveAccessibilityFocus: Bool) {
         selectedCategory = .filtered(query: query)
-        let byIndex = Dictionary(uniqueKeysWithValues: items.map { ($0.catalogIndex, $0) })
-        visibleItems = catalogIndices.compactMap { byIndex[$0] }
+        visibleItems = projectedFamilyRootIndices(from: catalogIndices).compactMap {
+            guard let position = itemPositionByCatalogIndex[$0] else { return nil }
+            return items[position]
+        }
         reloadContent(moveAccessibilityFocus: moveAccessibilityFocus)
+    }
+
+    /// Maps ranked catalog identities onto the visible family-root projection. The complete
+    /// RGI catalog remains available for exact-sequence recents, chooser labels, and validation;
+    /// normal browse/search surfaces show each modifier family once while preserving rank.
+    func projectedFamilyRootIndices(from catalogIndices: [Int]) -> [Int] {
+        var seen = Set<Int>()
+        return catalogIndices.compactMap { catalogIndex in
+            guard let root = familyRootByCatalogIndex[catalogIndex],
+                  itemPositionByCatalogIndex[root] != nil,
+                  seen.insert(root).inserted else { return nil }
+            return root
+        }
     }
 
     /// A fresh smiley-key entry never revives a prior filtered surface. Recents remain the

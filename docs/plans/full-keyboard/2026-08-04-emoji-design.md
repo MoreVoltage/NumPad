@@ -173,6 +173,9 @@ The generator groups the exact fully-qualified RGI sequences present in the pinn
 catalog. Runtime code never constructs scalar combinations.
 
 - A normal tap inserts the base sequence.
+- Catalog browse, the ten-result search strip, and Return-filtered browse render one base per
+  modifier family. The complete RGI catalog remains the identity set: toned annotation hits map
+  and deduplicate to their base family, while recents alone render the exact inserted variant.
 - Long-press on a base with variants opens a reusable chooser inside
   `EmojiKeyboardView.bounds`.
 - Small families use a horizontal strip; large or mixed-tone families use a compact grid.
