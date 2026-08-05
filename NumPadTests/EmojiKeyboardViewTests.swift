@@ -45,9 +45,39 @@ final class EmojiKeyboardViewTests: XCTestCase {
                             EmojiKeyboardVariant(sequence: "👍🏻", accessibilityLabel: "thumbs up: light skin tone"),
                             EmojiKeyboardVariant(sequence: "👍🏽", accessibilityLabel: "thumbs up: medium skin tone"),
                           ]),
-        EmojiKeyboardItem(catalogIndex: 2, sequence: "🐝", category: .animals,
+        EmojiKeyboardItem(catalogIndex: 2, sequence: "👍🏻", category: .people,
+                          accessibilityLabel: "thumbs up: light skin tone", variants: []),
+        EmojiKeyboardItem(catalogIndex: 3, sequence: "👍🏽", category: .people,
+                          accessibilityLabel: "thumbs up: medium skin tone", variants: []),
+        EmojiKeyboardItem(catalogIndex: 4, sequence: "👋", category: .people,
+                          accessibilityLabel: "waving hand", variants: [
+                            EmojiKeyboardVariant(sequence: "👋🏿", accessibilityLabel: "waving hand: dark skin tone"),
+                          ]),
+        EmojiKeyboardItem(catalogIndex: 5, sequence: "👋🏿", category: .people,
+                          accessibilityLabel: "waving hand: dark skin tone", variants: []),
+        EmojiKeyboardItem(catalogIndex: 6, sequence: "🐝", category: .animals,
                           accessibilityLabel: "honeybee", variants: []),
     ]
+
+    private func familySearchIndex() throws -> EmojiSearchIndex {
+        let payload: [String: Any] = [
+            "cldrVersion": "40",
+            "locale": "en",
+            "annotations": [
+                ["catalogIndex": 0, "name": "grinning face", "keywords": ["face"]],
+                ["catalogIndex": 1, "name": "thumbs up", "keywords": ["hand"]],
+                ["catalogIndex": 2, "name": "thumbs up: light skin tone", "keywords": ["hand", "light skin tone"]],
+                ["catalogIndex": 3, "name": "thumbs up: medium skin tone", "keywords": ["hand", "medium skin tone"]],
+                ["catalogIndex": 4, "name": "waving hand", "keywords": ["hand"]],
+                ["catalogIndex": 5, "name": "waving hand: dark skin tone", "keywords": ["hand", "dark skin tone"]],
+                ["catalogIndex": 6, "name": "honeybee", "keywords": ["bee"]],
+            ],
+        ]
+        return try EmojiSearchIndex(
+            data: JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]),
+            catalogCount: items.count
+        )
+    }
 
     func testInitialCategoryUsesRecentsWhenNonEmptyAndSmileysOtherwise() {
         let withRecents = EmojiKeyboardView(items: items, recents: ["🐝", "😀"])
@@ -72,6 +102,78 @@ final class EmojiKeyboardViewTests: XCTestCase {
         XCTAssertEqual(view.selectedCategory, .recents)
         XCTAssertEqual(view.visibleItems.map(\.sequence), ["😀", "🐝"])
         XCTAssertEqual(view.categorySelections.count, EmojiCategory.allCases.count + 1)
+    }
+
+    func testCatalogCategoryRendersOneBasePerVariantFamily() {
+        let view = EmojiKeyboardView(items: items, recents: [])
+
+        view.showCategory(.catalog(.people), moveAccessibilityFocus: false)
+
+        XCTAssertEqual(view.visibleItems.map(\.sequence), ["👍", "👋"])
+    }
+
+    func testBundledPeopleCatalogProjectsTo361FamilyRootsWithoutDroppingIdentityRecords() throws {
+        let url = try XCTUnwrap(
+            Bundle.main.url(forResource: "emoji_browse_v14", withExtension: "json")
+        )
+        let catalog = try EmojiCatalog(data: Data(contentsOf: url))
+        let bundledItems = catalog.entries.enumerated().map { index, entry in
+            EmojiKeyboardItem(
+                catalogIndex: index,
+                sequence: entry.sequence,
+                category: entry.category,
+                accessibilityLabel: entry.sequence,
+                variants: entry.variantIndices.map { variantIndex in
+                    let variant = catalog.entries[variantIndex]
+                    return EmojiKeyboardVariant(
+                        sequence: variant.sequence,
+                        accessibilityLabel: variant.sequence
+                    )
+                }
+            )
+        }
+        let view = EmojiKeyboardView(items: bundledItems, recents: [])
+
+        view.showCategory(.catalog(.people), moveAccessibilityFocus: false)
+
+        XCTAssertEqual(catalog.entries.count, 3_624)
+        XCTAssertEqual(catalog.entries.filter { $0.category == .people }.count, 2_136)
+        XCTAssertEqual(view.visibleItems.count, 361)
+        XCTAssertTrue(view.visibleItems.contains { $0.sequence == "👋" })
+        XCTAssertFalse(view.visibleItems.contains { $0.sequence == "👋🏻" })
+    }
+
+    func testGenericSearchResultsDeduplicateVariantHitsToFamilyRoots() throws {
+        let view = EmojiKeyboardView(items: items, recents: [])
+        let search = try familySearchIndex()
+
+        view.showFiltered(
+            catalogIndices: search.allResults(for: "hand"),
+            query: "hand",
+            moveAccessibilityFocus: false
+        )
+
+        XCTAssertEqual(view.visibleItems.map(\.sequence), ["👋", "👍"])
+    }
+
+    func testToneSearchResultMapsToItsBaseFamily() throws {
+        let view = EmojiKeyboardView(items: items, recents: [])
+        let search = try familySearchIndex()
+
+        view.showFiltered(
+            catalogIndices: search.allResults(for: "dark skin tone"),
+            query: "dark skin tone",
+            moveAccessibilityFocus: false
+        )
+
+        XCTAssertEqual(view.visibleItems.map(\.sequence), ["👋"])
+    }
+
+    func testRecentsPreserveTheExactInsertedVariantOutsideFamilyProjection() {
+        let view = EmojiKeyboardView(items: items, recents: ["👋🏿"])
+
+        XCTAssertEqual(view.selectedCategory, .recents)
+        XCTAssertEqual(view.visibleItems.map(\.sequence), ["👋🏿"])
     }
 
     func testCleanEntryLeavesAStaleFilterForRecentsOrSmileys() {

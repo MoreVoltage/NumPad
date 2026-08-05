@@ -57,7 +57,9 @@ final class EmojiPageHostSourceContractTests: XCTestCase {
         }
         XCTAssertFalse(routing.contains("textDocumentProxy.insertText"))
         XCTAssertTrue(host.contains("index.allResults(for: filter)"))
-        XCTAssertTrue(host.contains("search.results(for: query)"))
+        XCTAssertTrue(host.contains("search.allResults(for: query)"))
+        XCTAssertTrue(host.contains("projectedFamilyRootIndices"))
+        XCTAssertTrue(host.contains("prefix(10)"))
     }
 
     func testOnlyEmojiEffectInsertionRecordsMRUAndTouchesHostDocument() throws {
