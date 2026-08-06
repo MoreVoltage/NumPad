@@ -53,6 +53,10 @@ extension StoreViewController {
             makeBenefitRow(NSLocalizedString("Every keyboard pack — finance, symbols, code, dates, units, cooking", comment: "Paywall benefit: packs")),
             makeBenefitRow(NSLocalizedString("Every premium theme", comment: "Paywall benefit: themes")),
             makeBenefitRow(NSLocalizedString("The custom keyboard, iCloud sync, and every future pack", comment: "Paywall benefit: features")),
+            // NP-2111 Axis 3 @ 3B: state the letters page plainly, with no emoji claim until the
+            // owner-run physical emoji gate passes. Upgrading to 3A flips this row and the
+            // possession callout together — never one without the other.
+            makeBenefitRow(NSLocalizedString("A full English letters page, so you never have to leave.", comment: "Paywall benefit: NumPad Type English QWERTY letters page")),
         ])
         benefits.axis = .vertical
         benefits.alignment = .leading

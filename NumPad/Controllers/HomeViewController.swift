@@ -143,7 +143,7 @@ extension HomeViewController {
                 : nil
         case .qwerty:
             cell.imageView?.image = UIImage(named: "keyboard")
-            cell.textLabel?.text = NSLocalizedString("NumPad Type", comment: "Home row title for the full QWERTY keyboard setup screen")
+            cell.textLabel?.text = NSLocalizedString("NumPad Type (Beta) — English (QWERTY)", comment: "Home row title for the full QWERTY keyboard setup screen")
             cell.detailTextLabel?.text = KeyboardStatusPresentation.detail(isEnabled: Keyboard.isKeyboardEnabled)
         case .typingBehavior:
             cell.imageView?.image = UIImage(named: "tap")

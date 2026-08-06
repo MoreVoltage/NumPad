@@ -31,7 +31,7 @@ class QwertySetupViewController: TableViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         interactiveNavigationBarHidden = false
-        navigationItem.title = NSLocalizedString("NumPad Type", comment: "QWERTY setup screen title")
+        navigationItem.title = NSLocalizedString("NumPad Type (Beta) — English (QWERTY)", comment: "QWERTY setup screen title")
     }
 
     override func viewWillAppear(_ animated: Bool) {
