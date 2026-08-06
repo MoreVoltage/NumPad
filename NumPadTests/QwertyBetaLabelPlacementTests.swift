@@ -47,21 +47,58 @@ final class QwertyBetaLabelPlacementTests: XCTestCase {
         }
     }
 
-    // MARK: - §1 strings are wired where the contract says
+    // MARK: - §1 strings are wired on the surfaces users actually reach
+    //
+    // These two are the ones that matter. After the 2026-07-29 Studio migration,
+    // `ViewController.installContentShell()` installs `StudioTabBarController` (iPhone) or
+    // `IPadStudioWorkspaceViewController` (iPad) — never `HomeViewController` or
+    // `IPadSettingsSplitViewController`. The letters entry point users see is the Keyboard
+    // Studio quick-change row and the screen it pushes.
 
-    func test_iPhoneHomeRowUsesLockedSettingsRowTitle() throws {
-        let source = try source("NumPad/Controllers/HomeViewController.swift")
+    func test_liveKeyboardStudioRowUsesLockedSettingsRowTitle() throws {
+        let source = try source("NumPad/Controllers/Studio/KeyboardStudioViewController.swift")
         XCTAssertTrue(
             source.contains(Self.lockedSettingsRowTitle),
-            "HomeViewController must carry the NP-2111 locked settings row title"
+            "The live Keyboard Studio letters row must carry the NP-2111 locked title"
         )
     }
 
-    func test_qwertySetupScreenTitleUsesLockedSettingsRowTitle() throws {
+    /// The Studio header is single-line and ellipsizes. The full locked string truncated to
+    /// `English (Q...`, dropping the scope word the honesty rules depend on, so the screen title
+    /// stays the short product name and the row above it carries the scope + stage label.
+    func test_liveLettersScreenTitleStaysShortToAvoidTruncation() throws {
+        let literals = try localizedLiterals(in: "NumPad/Controllers/Studio/LettersStudioViewController.swift")
+        XCTAssertTrue(
+            literals.contains("NumPad Type"),
+            "The live Letters screen title should be the short product name"
+        )
+        XCTAssertFalse(
+            literals.contains(Self.lockedSettingsRowTitle),
+            "The long locked string truncates in the Studio header — keep it on the row, not here"
+        )
+    }
+
+    // MARK: - Orphaned shells, kept consistent
+    //
+    // `HomeViewController` and `QwertySetupViewController` are not reachable in the shipping
+    // app (zero construction sites; `StudioTabBarController.swift` calls the former "orphaned").
+    // These assertions exist so the copy stays consistent if those shells are ever revived —
+    // they are NOT evidence that a user can see the label. That distinction is the whole reason
+    // NP-2111d existed: the first wire passed a green suite while surfacing nothing.
+
+    func test_orphanedHomeRowStaysConsistentWithLockedTitle() throws {
+        let source = try source("NumPad/Controllers/HomeViewController.swift")
+        XCTAssertTrue(
+            source.contains(Self.lockedSettingsRowTitle),
+            "Orphaned HomeViewController should stay consistent with the locked title"
+        )
+    }
+
+    func test_orphanedQwertySetupStaysConsistentWithLockedTitle() throws {
         let source = try source("NumPad/Controllers/QwertySetupViewController.swift")
         XCTAssertTrue(
             source.contains(Self.lockedSettingsRowTitle),
-            "QwertySetupViewController nav title must carry the NP-2111 locked settings row title"
+            "Orphaned QwertySetupViewController should stay consistent with the locked title"
         )
     }
 

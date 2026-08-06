@@ -203,7 +203,7 @@ final class KeyboardStudioViewController: StudioScreenViewController {
         rows[2].accessibilityIdentifier = "studio.keyboard.size-feel"
         if shouldShowLetters {
             let letters = quickChangeRow(
-                title: NSLocalizedString("Letters", comment: "Keyboard Studio quick change action"),
+                title: NSLocalizedString("NumPad Type (Beta) — English (QWERTY)", comment: "Keyboard Studio quick change action"),
                 subtitle: NSLocalizedString("Set up the letters page", comment: "Keyboard Studio quick change description"),
                 symbol: "textformat",
                 destination: "letters",

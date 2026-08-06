@@ -27,7 +27,10 @@ final class LettersStudioViewController: StudioScreenViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = NSLocalizedString("Letters", comment: "Keyboard Studio letters title")
+        // Navigation chrome, not the discovery surface: the Studio header is single-line and
+        // ellipsizes, and the full locked string lost "(QWERTY)" — the scope word §1/§5 rely on.
+        // The quick-change row that pushes this screen carries the full locked label instead.
+        title = NSLocalizedString("NumPad Type", comment: "Keyboard Studio letters title")
         view.accessibilityIdentifier = "studio.letters"
 
         guard FeatureFlags.isQwertyPageAvailable else {

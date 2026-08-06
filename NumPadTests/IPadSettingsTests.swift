@@ -752,7 +752,7 @@ final class IPadSettingsTests: XCTestCase {
                 directKeys.insert(String(source[keyRange]))
             }
         }
-        XCTAssertEqual(directKeys.count, 147)
+        XCTAssertEqual(directKeys.count, 148)
 
         let localizations = try FileManager.default.contentsOfDirectory(
             at: numPadRoot,
