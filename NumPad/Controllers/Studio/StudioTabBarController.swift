@@ -11,6 +11,11 @@ import SwiftRater
 final class StudioTabBarController: UITabBarController {
     override func viewDidLoad() {
         super.viewDidLoad()
+        // The shell lives inside the storyboard's outer InteractiveNavigationController, whose bar
+        // `ViewController` hides. The swizzled `viewWillAppear` runs for descendants *after* their
+        // parent, so any descendant left at the `false` default re-shows that outer bar — stacking it
+        // above each tab's own bar and doubling every Studio header. Opting in keeps it hidden.
+        interactiveNavigationBarHidden = true
         tabBar.accessibilityIdentifier = "studio.tab-bar"
         tabBar.tintColor = StudioTheme.standard.accentFilled
         tabBar.backgroundColor = StudioTheme.standard.surfaceElevated

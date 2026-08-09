@@ -33,6 +33,7 @@ final class KioskProvisioningViewController: TableViewController {
         tryItField.placeholder = NSLocalizedString("Type here to confirm Try It", comment: "Kiosk Try It field")
         tryItField.borderStyle = .roundedRect
         tryItField.accessibilityIdentifier = "kiosk.tryIt"
+        tryItField.installKeyboardDismissAccessory(identifier: "kiosk.tryIt.done")
         tryItField.addTarget(self, action: #selector(tryItChanged), for: .editingChanged)
         refresh()
     }

@@ -78,6 +78,7 @@ final class DashboardViewController: UIViewController {
             "Type here to confirm the NumPad keyboard works with this profile.",
             comment: "Dashboard Try It accessibility hint"
         )
+        tryItTextField.installKeyboardDismissAccessory(identifier: "dashboard.tryIt.done")
         tryItTextField.addTarget(self, action: #selector(tryItChanged), for: .editingChanged)
 
         NotificationCenter.default.addObserver(

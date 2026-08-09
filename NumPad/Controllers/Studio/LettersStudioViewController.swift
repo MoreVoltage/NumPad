@@ -44,7 +44,8 @@ final class LettersStudioViewController: StudioScreenViewController {
             let preview = StudioKeyboardPreviewView(model: .current(idiom: traitCollection.userInterfaceIdiom), palette: palette)
             preview.setCaption(leading: NSLocalizedString("LIVE PREVIEW", comment: "Keyboard Studio preview caption"), trailing: nil)
             preview.accessibilityIdentifier = "studio.letters.preview"
-            contentStack.addArrangedSubview(preview)
+            // NP-UX-3: pinned so the letters layout stays visible while the TYPING toggles scroll.
+            setStickyHeader(preview)
             self.preview = preview
         }
 

@@ -752,7 +752,10 @@ final class IPadSettingsTests: XCTestCase {
                 directKeys.insert(String(source[keyRange]))
             }
         }
-        XCTAssertEqual(directKeys.count, 148)
+        // 148 -> 144 for NP-UX-6a/6c: the four Small/Regular/Tall/Kiosk height descriptions were
+        // removed with the tiles that carried them, and the cursor-controls subtitle was replaced
+        // (-5, +1). The old subtitle had no entry in any of the 16 tables — the replacement does.
+        XCTAssertEqual(directKeys.count, 144)
 
         let localizations = try FileManager.default.contentsOfDirectory(
             at: numPadRoot,

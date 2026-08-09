@@ -195,7 +195,6 @@
 "QWERTY is locked; using the numpad page" = "QWERTY is locked; using the numpad page";
 "%@ is locked; using White" = "%@ is locked; using White";
 "25*4=" = "25*4=";
-"A balanced everyday size" = "A balanced everyday size";
 "ADVANCED" = "ADVANCED";
 "AVAILABLE ON THIS DEVICE" = "AVAILABLE ON THIS DEVICE";
 "About Full Access" = "About Full Access";
@@ -225,7 +224,6 @@
 "Done" = "Done";
 "Editing is managed" = "Editing is managed";
 "Export a setup" = "Export a setup";
-"Extra-tall keys for shared-use setups" = "Extra-tall keys for shared-use setups";
 "FEEL" = "FEEL";
 "Features" = "Features";
 "Finish setting up NumPad" = "Finish setting up NumPad";
@@ -243,7 +241,6 @@
 "Kiosk, Pro" = "Kiosk, Pro";
 "LETTERS PAGE" = "LETTERS PAGE";
 "LIVE PREVIEW" = "LIVE PREVIEW";
-"Larger keys that are easier to see" = "Larger keys that are easier to see";
 "Learn about key sets, gestures, and calculator tools" = "Learn about key sets, gestures, and calculator tools";
 "Learn what clipboard history, vibration, and sounds need" = "Learn what clipboard history, vibration, and sounds need";
 "Letters" = "Letters";
@@ -251,7 +248,6 @@
 "Live answers, result tape, and tax or tip help" = "Live answers, result tape, and tax or tip help";
 "MOVE SAVED SETUPS" = "MOVE SAVED SETUPS";
 "Math, right where you type." = "Math, right where you type.";
-"More room above the keyboard" = "More room above the keyboard";
 "Move setups" = "Move setups";
 "Needs attention" = "Needs attention";
 "NumPad is ready to use" = "NumPad is ready to use";
@@ -335,3 +331,5 @@
 "Numpad Width" = "Numpad Width";
 "iPad Layout" = "iPad Layout";
 "Full Keyboard Numpad Side" = "Full Keyboard Numpad Side";
+"Drag across the number pad's space bar to move the caret left or right." = "Drag across the number pad's space bar to move the caret left or right.";
+"Hide keyboard" = "Hide keyboard";

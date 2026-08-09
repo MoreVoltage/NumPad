@@ -84,6 +84,9 @@ final class KeyboardStudioViewController: StudioScreenViewController {
         tryIt.borderStyle = .roundedRect
         tryIt.backgroundColor = palette.surfaceElevated
         tryIt.accessibilityIdentifier = "studio.keyboard.try-it"
+        // NumPad has no dismiss key of its own, so the test field owns the way out. Without this the
+        // keyboard covers the very settings this screen exists to change.
+        tryIt.installKeyboardDismissAccessory(identifier: "studio.keyboard.try-it.done")
         tryIt.heightAnchor.constraint(greaterThanOrEqualToConstant: StudioMetrics.Size.minTouchTarget).isActive = true
         contentStack.addArrangedSubview(tryIt)
 

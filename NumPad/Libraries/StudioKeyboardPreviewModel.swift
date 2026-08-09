@@ -136,10 +136,24 @@ struct StudioKeyboardPreviewModel: Equatable {
     }
 
     /// Snapshot of the CURRENT live settings. The only place that touches globals.
-    static func current(idiom: UIUserInterfaceIdiom) -> StudioKeyboardPreviewModel {
+    ///
+    /// `context` selects which page the preview shows (NP-UX-5). A screen whose controls only
+    /// affect one page must pin the preview to that page — otherwise, with the letters page active,
+    /// Choose Keys previews a QWERTY layout while the person changes numpad key sets and sees
+    /// nothing move. `.lastUsedPage` keeps the historical behaviour of following the active page.
+    static func current(
+        idiom: UIUserInterfaceIdiom,
+        context: StudioPreviewContext = .lastUsedPage
+    ) -> StudioKeyboardPreviewModel {
         let customKeyboardConfig = Monetization.isCustomKeyboardEntitled
             ? CustomKeyboardStore(defaults: .group).load()
             : nil
+        let activePage: Page
+        switch context {
+        case .qwerty: activePage = .qwerty
+        case .numpad: activePage = .numpad
+        case .lastUsedPage: activePage = UserPrefs.keyboardPageRaw == "qwerty" ? .qwerty : .numpad
+        }
         return StudioKeyboardPreviewModel(
             theme: .selectedOrAutomatic,
             pack: .selected,
@@ -151,7 +165,7 @@ struct StudioKeyboardPreviewModel: Equatable {
             hasRoundedCorners: Keyboard.hasRoundedCorners,
             hasGrid: Keyboard.hasGrid,
             qwertyAvailable: FeatureFlags.isQwertyPageAvailable,
-            activePage: UserPrefs.keyboardPageRaw == "qwerty" ? .qwerty : .numpad,
+            activePage: activePage,
             idiom: idiom,
             sideKeyCaptions: CustomKeys.slots.map(CustomKeys.displayName),
             customPackKeys: CustomPackManager.shared.keys,

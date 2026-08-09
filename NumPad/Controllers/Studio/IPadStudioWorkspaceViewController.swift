@@ -138,32 +138,10 @@ final class IPadStudioWorkspaceViewController: UIViewController {
     }
 
     private func studioPreviewModel() -> StudioKeyboardPreviewModel {
-        guard previewContext != .lastUsedPage else { return .current(idiom: .pad) }
-        let customKeyboardConfig = Monetization.isCustomKeyboardEntitled
-            ? CustomKeyboardStore(defaults: .group).load()
-            : nil
-        return StudioKeyboardPreviewModel(
-            theme: .selectedOrAutomatic,
-            pack: .selected,
-            heightPreset: KeyboardHeightPreset.effective(
-                stored: .selected,
-                kioskEntitled: Monetization.isKioskHeightEntitled
-            ),
-            isReversedMode: Keyboard.isReversedMode,
-            hasRoundedCorners: Keyboard.hasRoundedCorners,
-            hasGrid: Keyboard.hasGrid,
-            qwertyAvailable: FeatureFlags.isQwertyPageAvailable,
-            activePage: previewContext == .qwerty ? .qwerty : .numpad,
-            idiom: .pad,
-            sideKeyCaptions: CustomKeys.slots.map(CustomKeys.displayName),
-            customPackKeys: CustomPackManager.shared.keys,
-            customKeyboardConfig: customKeyboardConfig,
-            handedness: UserPrefs.handedness,
-            qwertyPeriodComma: UserPrefs.qwertyPeriodComma,
-            numpadWidthSize: UserPrefs.numpadWidthSize,
-            iPadQwertyLayout: UserPrefs.iPadQwertyLayout,
-            fullKeyboardNumpadSide: UserPrefs.fullKeyboardNumpadSide
-        )
+        // The page override this dock has always applied now lives on the model factory, so the
+        // phone's inline previews resolve the context the same way (NP-UX-5) instead of this being
+        // the only place that honours it.
+        .current(idiom: .pad, context: previewContext)
     }
 
     private func buildChrome() {

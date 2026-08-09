@@ -85,13 +85,39 @@ final class KeyboardStudioRefreshTests: XCTestCase {
         )
         controller.loadViewIfNeeded()
 
+        // NP-UX-6a: the everyday heights are a button row now, so selection reads off the segment's
+        // `.selected` trait. Kiosk stays its own tile because a segment cannot carry a Pro badge.
         let tall = view(withAccessibilityIdentifier: "studio.size-feel.height.tall", in: controller.view)
-            as? StudioTileView
+            as? UIButton
         let kiosk = view(withAccessibilityIdentifier: "studio.size-feel.height.kiosk", in: controller.view)
             as? StudioTileView
-        XCTAssertTrue(tall?.isSelected == true)
+        XCTAssertTrue(tall?.accessibilityTraits.contains(.selected) == true)
         XCTAssertFalse(kiosk?.isSelected == true)
         XCTAssertEqual(kiosk?.lockText, "Pro")
+    }
+
+    func test_heightChoicesDropTheirDescriptionsAndIcons() {
+        let controller = SizeAndFeelStudioViewController(
+            kioskEntitled: { true },
+            heightChoices: [.small, .regular, .tall]
+        )
+        controller.loadViewIfNeeded()
+
+        for preset in [KeyboardHeightPreset.small, .regular, .tall] {
+            let segment = view(withAccessibilityIdentifier: "studio.size-feel.height.\(preset.rawValue)", in: controller.view)
+            XCTAssertTrue(segment is UIButton, "\(preset.rawValue) must be a plain button, not a described tile.")
+            XCTAssertNil((segment as? UIButton)?.currentImage, "NP-UX-6a removes the height icons.")
+        }
+        for description in [
+            "More room above the keyboard",
+            "A balanced everyday size",
+            "Larger keys that are easier to see"
+        ] {
+            XCTAssertNil(
+                label(withText: description, in: controller.view),
+                "NP-UX-6a removes the height descriptions so FEEL is reachable without scrolling."
+            )
+        }
     }
 
     func test_selectingHeightImmediatelyRefreshesTheSelectedTile() {
@@ -112,16 +138,16 @@ final class KeyboardStudioRefreshTests: XCTestCase {
         controller.loadViewIfNeeded()
 
         let small = view(withAccessibilityIdentifier: "studio.size-feel.height.small", in: controller.view)
-            as? StudioTileView
+            as? UIButton
         let tall = view(withAccessibilityIdentifier: "studio.size-feel.height.tall", in: controller.view)
-            as? StudioTileView
-        XCTAssertTrue(small?.isSelected == true)
+            as? UIButton
+        XCTAssertTrue(small?.accessibilityTraits.contains(.selected) == true)
 
         tall?.sendActions(for: .touchUpInside)
 
         XCTAssertEqual(defaults.string(forKey: Constants.heightPreset.rawValue), KeyboardHeightPreset.tall.rawValue)
-        XCTAssertFalse(small?.isSelected == true)
-        XCTAssertTrue(tall?.isSelected == true)
+        XCTAssertFalse(small?.accessibilityTraits.contains(.selected) == true)
+        XCTAssertTrue(tall?.accessibilityTraits.contains(.selected) == true)
     }
 
     func test_iPhoneLettersDoesNotExposeIPadLayoutControls() {
@@ -200,6 +226,17 @@ final class KeyboardStudioRefreshTests: XCTestCase {
             if let match = view(withAccessibilityIdentifier: identifier, in: child) {
                 return match
             }
+        }
+        return nil
+    }
+
+    /// Finds a rendered label by its exact text. Used to assert copy has been *removed* from a
+    /// screen, where there is no identifier left to look up.
+    private func label(withText text: String, in root: UIView?) -> UILabel? {
+        guard let root else { return nil }
+        if let label = root as? UILabel, label.text == text { return label }
+        for child in root.subviews {
+            if let match = label(withText: text, in: child) { return match }
         }
         return nil
     }

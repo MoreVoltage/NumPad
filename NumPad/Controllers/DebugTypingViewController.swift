@@ -19,6 +19,7 @@ final class DebugTypingViewController: UIViewController {
 
         textField.borderStyle = .roundedRect
         textField.placeholder = "NumPad debug typing surface"
+        textField.installKeyboardDismissAccessory(identifier: "debug.typing.done")
         textField.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(textField)
         NSLayoutConstraint.activate([

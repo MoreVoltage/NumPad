@@ -32,6 +32,10 @@ final class StudioSegmentedControl: UIControl {
     /// Optional VoiceOver hint applied to every segment.
     var segmentHint: String?
 
+    /// Per-segment accessibility identifiers, positionally matched to `titles`.
+    /// Segments beyond the supplied list are left unidentified.
+    var segmentIdentifiers: [String] = [] { didSet { applySegmentIdentifiers() } }
+
     private let track = UIStackView()
     private var buttons: [UIButton] = []
 
@@ -118,7 +122,17 @@ final class StudioSegmentedControl: UIControl {
             track.addArrangedSubview(button)
             return button
         }
+        applySegmentIdentifiers()
         updateSelection()
+    }
+
+    /// Re-applied after every rebuild, since rebuild discards the buttons that carried them.
+    private func applySegmentIdentifiers() {
+        for (index, button) in buttons.enumerated() {
+            button.accessibilityIdentifier = segmentIdentifiers.indices.contains(index)
+                ? segmentIdentifiers[index]
+                : nil
+        }
     }
 
     @objc private func segmentTapped(_ sender: UIButton) {

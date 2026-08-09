@@ -32,7 +32,9 @@ final class AppearanceStudioViewController: StudioScreenViewController {
             let preview = StudioKeyboardPreviewView(model: .current(idiom: traitCollection.userInterfaceIdiom), palette: palette)
             preview.setCaption(leading: NSLocalizedString("LIVE PREVIEW", comment: "Keyboard Studio preview caption"), trailing: nil)
             preview.accessibilityIdentifier = "studio.appearance.preview"
-            contentStack.addArrangedSubview(preview)
+            // NP-UX-3: pinned, not scrolled — every control on this screen changes how the keyboard
+            // looks, so the preview has to stay visible while they are used.
+            setStickyHeader(preview)
             self.preview = preview
         }
 

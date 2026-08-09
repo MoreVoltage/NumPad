@@ -407,7 +407,6 @@
 "Custom Keyboard is locked; using the profile’s standard layout" = "La tastiera personalizzata è bloccata; viene usato il layout standard del profilo";
 "QWERTY is locked; using the numpad page" = "QWERTY è bloccato; viene usata la pagina del tastierino numerico";
 "%@ is locked; using White" = "%@ è bloccato; viene usato Bianco";
-"A balanced everyday size" = "A balanced everyday size";
 "ADVANCED" = "ADVANCED";
 "AVAILABLE ON THIS DEVICE" = "AVAILABLE ON THIS DEVICE";
 "About Full Access" = "About Full Access";
@@ -436,7 +435,6 @@
 "Custom keys" = "Custom keys";
 "Editing is managed" = "Editing is managed";
 "Export a setup" = "Export a setup";
-"Extra-tall keys for shared-use setups" = "Extra-tall keys for shared-use setups";
 "FEEL" = "FEEL";
 "Features" = "Features";
 "Finish setting up NumPad" = "Finish setting up NumPad";
@@ -453,7 +451,6 @@
 "Kiosk, Pro" = "Kiosk, Pro";
 "LETTERS PAGE" = "LETTERS PAGE";
 "LIVE PREVIEW" = "LIVE PREVIEW";
-"Larger keys that are easier to see" = "Larger keys that are easier to see";
 "Learn about key sets, gestures, and calculator tools" = "Learn about key sets, gestures, and calculator tools";
 "Learn what clipboard history, vibration, and sounds need" = "Learn what clipboard history, vibration, and sounds need";
 "Letters" = "Letters";
@@ -461,7 +458,6 @@
 "Letters are not available right now" = "Letters are not available right now";
 "Live answers, result tape, and tax or tip help" = "Live answers, result tape, and tax or tip help";
 "MOVE SAVED SETUPS" = "MOVE SAVED SETUPS";
-"More room above the keyboard" = "More room above the keyboard";
 "Move setups" = "Move setups";
 "Needs attention" = "Needs attention";
 "NumPad is ready to use" = "NumPad is ready to use";
@@ -537,3 +533,5 @@
 "Numpad Width" = "Larghezza tastierino numerico";
 "iPad Layout" = "Layout iPad";
 "Full Keyboard Numpad Side" = "Lato tastierino del layout completo";
+"Drag across the number pad's space bar to move the caret left or right." = "Drag across the number pad's space bar to move the caret left or right.";
+"Hide keyboard" = "Hide keyboard";

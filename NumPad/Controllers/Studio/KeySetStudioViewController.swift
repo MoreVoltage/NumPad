@@ -9,7 +9,8 @@ final class KeySetStudioViewController: StudioScreenViewController {
     private let writer: StudioSettingsWriter
     private let catalog: StudioKeySetCatalog
     private let showsInlinePreview: Bool
-    private var preview: StudioKeyboardPreviewView?
+    /// Exposed for regression tests, matching `KeyboardStudioViewController.preview`.
+    private(set) var preview: StudioKeyboardPreviewView?
     private var choicesCard: StudioCard?
 
     init(writer: StudioSettingsWriter = StudioSettingsWriter(), catalog: StudioKeySetCatalog = StudioKeySetCatalog(), showsInlinePreview: Bool = true) {
@@ -35,7 +36,8 @@ final class KeySetStudioViewController: StudioScreenViewController {
             let preview = StudioKeyboardPreviewView(model: .current(idiom: traitCollection.userInterfaceIdiom), palette: palette)
             preview.setCaption(leading: NSLocalizedString("LIVE PREVIEW", comment: "Keyboard Studio preview caption"), trailing: nil)
             preview.accessibilityIdentifier = "studio.keyset.preview"
-            contentStack.addArrangedSubview(preview)
+            // NP-UX-3: pinned so the key set being chosen is visible while the list scrolls.
+            setStickyHeader(preview)
             self.preview = preview
         }
 
@@ -67,7 +69,10 @@ final class KeySetStudioViewController: StudioScreenViewController {
     }
 
     private func refreshPreview() {
-        preview?.model = .current(idiom: traitCollection.userInterfaceIdiom)
+        // NP-UX-5: every choice on this screen changes the *numpad* key set. Following the active
+        // page instead would preview QWERTY whenever the letters page is on, and each selection
+        // would appear to do nothing. Same context this screen already broadcasts for the iPad dock.
+        preview?.model = .current(idiom: traitCollection.userInterfaceIdiom, context: .numpad)
     }
 
     private func renderChoices() {

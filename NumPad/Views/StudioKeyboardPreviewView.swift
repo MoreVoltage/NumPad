@@ -15,6 +15,10 @@ final class StudioKeyboardPreviewView: UIView {
 
     /// Kept internal for UI-level regression tests; these are presentation views, never controls.
     private(set) var renderedKeyViews: [UIView] = []
+
+    /// Captions positionally matched to `renderedKeyViews`, so a caller can address the keys it
+    /// cares about (e.g. the digits) without re-deriving the layout.
+    private(set) var renderedKeyCaptions: [KeyboardLayoutCaption] = []
     private(set) var glassBlurView = UIVisualEffectView(effect: nil)
 
     var model: StudioKeyboardPreviewModel {
@@ -71,6 +75,34 @@ final class StudioKeyboardPreviewView: UIView {
         render()
     }
 
+    /// Briefly highlights the keys whose caption satisfies `predicate`, then fades back.
+    ///
+    /// Used when a setting rearranges keys rather than restyling them (NP-UX-6b, calculator number
+    /// order): the preview re-renders correctly either way, but without a flash the change is easy
+    /// to miss. Under Reduce Motion the flash is skipped entirely — the re-render is the feedback.
+    ///
+    /// Call *after* updating `model`; layout is forced here so the fresh key views are the ones lit.
+    func flashKeys(where predicate: (KeyboardLayoutCaption) -> Bool) {
+        guard !StudioMotion.isReduced else { return }
+        layoutIfNeeded()
+        let targets = zip(renderedKeyViews, renderedKeyCaptions)
+            .filter { predicate($0.1) }
+            .map(\.0)
+        guard !targets.isEmpty else { return }
+
+        let highlight = keyTextColor.withAlphaComponent(0.55)
+        for key in targets {
+            let restore = key.backgroundColor
+            key.backgroundColor = highlight
+            UIView.animate(
+                withDuration: 0.45,
+                delay: 0.1,
+                options: [.beginFromCurrentState, .allowUserInteraction],
+                animations: { key.backgroundColor = restore }
+            )
+        }
+    }
+
     /// Optional caption strip, e.g. "LIVE PREVIEW" / "Regular · Calculations".
     func setCaption(leading: String?, trailing: String?) {
         leadingCaption.text = leading
@@ -109,6 +141,7 @@ final class StudioKeyboardPreviewView: UIView {
     private func render() {
         renderedKeyViews.forEach { $0.removeFromSuperview() }
         renderedKeyViews.removeAll()
+        renderedKeyCaptions.removeAll()
         renderedLabels.removeAll()
 
         borderView.frame = bounds
@@ -188,6 +221,7 @@ final class StudioKeyboardPreviewView: UIView {
                 )
                 addSubview(key)
                 renderedKeyViews.append(key)
+                renderedKeyCaptions.append(caption)
             }
         }
     }
