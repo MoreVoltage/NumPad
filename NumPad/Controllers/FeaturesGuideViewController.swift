@@ -5,9 +5,12 @@
 
 import UIKit
 
-/// In-app "Features & Guide" — a static, grouped reference covering setup, packs, overlays and
-/// gestures, the customizable keyboard, and Pro. Purely informational (rows have no actions).
-final class FeaturesGuideViewController: TableViewController {
+/// In-app "Features & Guide" — a static reference covering setup, packs, overlays and gestures,
+/// the customizable keyboard, and Pro. Purely informational apart from the Pro row.
+///
+/// NP-UX-B1 moved it onto the Studio chrome. Every title, detail and footer string below is
+/// unchanged from the grouped-table version — only the presentation differs.
+final class FeaturesGuideViewController: StudioScreenViewController {
 
     private struct Item { let title: String; let detail: String }
     private struct Section {
@@ -81,51 +84,30 @@ final class FeaturesGuideViewController: TableViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        interactiveNavigationBarHidden = false
-        navigationItem.title = NSLocalizedString("Features & Guide", comment: "Features and guide screen navigation title")
-    }
+        title = NSLocalizedString("Features & Guide", comment: "Features and guide screen navigation title")
+        view.accessibilityIdentifier = "features-guide"
 
-    override func numberOfSections(in tableView: UITableView) -> Int { sections.count }
-
-    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        sections[section].items.count
-    }
-
-    override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        sections[section].header
-    }
-
-    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
-        sections[section].footer
-    }
-
-    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let reuseIdentifier = "GuideCell"
-        let cell = tableView.dequeueReusableCell(withIdentifier: reuseIdentifier)
-            ?? UITableViewCell(style: .subtitle, reuseIdentifier: reuseIdentifier)
-        let section = sections[indexPath.section]
-        let item = section.items[indexPath.row]
-        cell.textLabel?.text = item.title
-        cell.detailTextLabel?.text = item.detail
-        cell.detailTextLabel?.numberOfLines = 0
-        cell.detailTextLabel?.textColor = .secondaryLabel
-        if section.isProSection {
-            // The only actionable row in this static guide — jumps to the Store.
-            cell.selectionStyle = .default
-            cell.accessoryType = .disclosureIndicator
-        } else {
-            cell.selectionStyle = .none
-            cell.accessoryType = .none
+        for (index, section) in sections.enumerated() {
+            let rows = section.items.map { item -> StudioRowView in
+                let row = StudioRowView(
+                    title: item.title,
+                    subtitle: item.detail,
+                    symbolName: nil,
+                    accessory: section.isProSection ? .disclosure : .none,
+                    palette: palette
+                )
+                if section.isProSection {
+                    // The only actionable row in this static guide — jumps to the Store.
+                    row.onTap = { [weak self] in self?.openStore() }
+                }
+                return row
+            }
+            addSection(title: section.header, rows: rows, footnote: section.footer)
+            if index == 0 { rows.first?.accessibilityIdentifier = "features-guide.first-row" }
         }
-        return cell
     }
-}
 
-// MARK: - UITableViewDelegate
-extension FeaturesGuideViewController {
-    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
-        tableView.deselectRow(at: indexPath, animated: true)
-        guard sections[indexPath.section].isProSection else { return }
+    private func openStore() {
         let store = StoreViewController()
         store.source = "features_guide"
         show(store, sender: self)

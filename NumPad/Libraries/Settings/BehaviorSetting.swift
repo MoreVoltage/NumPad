@@ -37,6 +37,51 @@ enum BehaviorSetting: String, CaseIterable {
         }
     }
 
+    /// The rows Typing & Behavior presents (NP-UX-B3).
+    ///
+    /// Haptics, Key Click Sound and Cursor Controls are deliberately absent: Size & Feel already
+    /// owns them and writes the *same* defaults keys (`hapticsEnabled`, `soundEnabled`,
+    /// `cursorControlsEnabled`), so listing them here was two switches for one setting. The cases
+    /// stay in this enum — they are still real settings, just no longer shown twice.
+    static let typingBehaviorRows: [BehaviorSetting] = [
+        .repurposeNextKey, .inlineCalculator, .liveMathPreview, .smartPackDefaulting, .resultTape
+    ]
+
+    /// One honest line describing what the toggle actually does. Copy drafted by Nectar against the
+    /// keyboard source and locked by Maestro on 2026-08-09; `nil` for the cases this screen no
+    /// longer presents.
+    var subtitle: String? {
+        switch self {
+        case .repurposeNextKey:
+            return NSLocalizedString("Makes the pack-switch key cycle your packs (tap) or open the pack picker (long-press) instead of just switching keyboards.", comment: "Typing behavior setting description")
+        case .inlineCalculator:
+            return NSLocalizedString("Type = to evaluate the expression right before your cursor.", comment: "Typing behavior setting description")
+        case .liveMathPreview:
+            return NSLocalizedString("Show a live result chip above the keyboard as you type an expression, before you press =.", comment: "Typing behavior setting description")
+        case .smartPackDefaulting:
+            return NSLocalizedString("Suggest a pack based on the field you're editing, instead of always opening on your default pack. Never overrides a pack you've picked yourself.", comment: "Typing behavior setting description")
+        case .resultTape:
+            return NSLocalizedString("Keep your recent calculator results; long-press return to bring one back.", comment: "Typing behavior setting description")
+        case .haptics, .keyClickSound, .cursorControls:
+            return nil
+        }
+    }
+
+    /// SF Symbol used by the Studio row. Distinct from `imageName`, which is the legacy asset name
+    /// still used by non-Studio surfaces.
+    var symbolName: String {
+        switch self {
+        case .haptics: return "waveform"
+        case .keyClickSound: return "speaker.wave.2"
+        case .repurposeNextKey: return "arrow.triangle.2.circlepath"
+        case .inlineCalculator: return "equal.square"
+        case .liveMathPreview: return "function"
+        case .cursorControls: return "arrow.left.and.right"
+        case .smartPackDefaulting: return "wand.and.stars"
+        case .resultTape: return "list.bullet.rectangle"
+        }
+    }
+
     var imageName: String {
         switch self {
         case .haptics: return "tap"

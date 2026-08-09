@@ -18,6 +18,9 @@ final class KeyboardStudioViewController: StudioScreenViewController {
     private var lettersQuickChangeVisible: Bool?
     private var isObservingSettings = false
     private var entitlementObserver: NSObjectProtocol?
+    /// NP-UX-B2. Decided once per launch, in `viewDidLoad`, and then held for this controller's
+    /// lifetime: the hero must not vanish mid-session just because we recorded that it was seen.
+    private var suppressesReadyConfirmation = false
 
     init(
         keyboardReady: @escaping () -> Bool = { Keyboard.isKeyboardEnabled },
@@ -54,6 +57,8 @@ final class KeyboardStudioViewController: StudioScreenViewController {
             action: #selector(openAdvanced)
         )
         navigationItem.rightBarButtonItem?.accessibilityIdentifier = "studio.keyboard.advanced"
+
+        suppressesReadyConfirmation = ReadyConfirmation.hasBeenShown
 
         let hero = StudioStatusHeroView(level: .warn, title: "", palette: palette)
         hero.accessibilityIdentifier = "studio.keyboard.status"
@@ -140,6 +145,23 @@ final class KeyboardStudioViewController: StudioScreenViewController {
 
     private func refreshReadiness(announce: Bool = true) {
         let ready = presentationKeyboardReady
+
+        // NP-UX-B2: setup that still needs finishing always says so. The success confirmation is
+        // news exactly once — after that the hub is quiet, and the row list below is the content.
+        if ready {
+            if suppressesReadyConfirmation {
+                statusHero?.isHidden = true
+                return
+            }
+            ReadyConfirmation.markShown()
+        } else {
+            // Setup lapsed (keyboard removed in Settings). Arm the confirmation again so finishing
+            // a second time is acknowledged rather than silently ignored.
+            ReadyConfirmation.reset()
+            suppressesReadyConfirmation = false
+        }
+        statusHero?.isHidden = false
+
         statusHero?.actionAccessibilityIdentifier = ready ? nil : "studio.keyboard.openSetup"
         statusHero?.update(
             level: ready ? .ok : .warn,
@@ -252,6 +274,26 @@ final class KeyboardStudioViewController: StudioScreenViewController {
         }
 #endif
         return keyboardReady()
+    }
+
+    /// One-shot record for the "Your keyboard is ready" confirmation (NP-UX-B2).
+    ///
+    /// Kept next to its only consumer rather than on `UserPrefs`: this is presentation state for one
+    /// hero on one screen, not a keyboard setting the extension ever reads.
+    enum ReadyConfirmation {
+        private static let key = Constants.keyboardReadyConfirmationShown.rawValue
+
+        static var hasBeenShown: Bool { UserDefaults.group.bool(forKey: key) }
+
+        static func markShown() {
+            guard !hasBeenShown else { return }
+            UserDefaults.group.set(true, forKey: key)
+        }
+
+        static func reset() {
+            guard hasBeenShown else { return }
+            UserDefaults.group.removeObject(forKey: key)
+        }
     }
 
 #if DEBUG

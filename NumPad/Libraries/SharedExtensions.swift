@@ -122,6 +122,9 @@ enum Constants: String {
     case reversedMode, roundedCorners, grid, selectedKeyboardType, selectedKeyboardTheme, automaticDarkMode, paywallEnabled, snippets, hapticsEnabled, soundEnabled, rcApplied
     // One-time first-run upsell: the contextual paywall shown once after the keyboard is enabled.
     case firstRunUpsellShown
+    // One-time "Your keyboard is ready" confirmation. Set the first launch that finds setup
+    // complete, cleared whenever setup lapses so finishing again is confirmed again.
+    case keyboardReadyConfirmationShown
     // Behavior toggles (were previously inline string literals)
     case repurposeNextKey, clipboardHistory, clipboardHistoryEnabled
     // StoreKit 2 purchases (written only by the app; the keyboard extension reads them)

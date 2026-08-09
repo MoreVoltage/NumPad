@@ -28,7 +28,12 @@ final class StudioRowView: UIControl {
     // MARK: - Configuration
 
     var palette: StudioPalette { didSet { applyPalette() } }
-    var title: String { didSet { titleLabel.text = title; updateAccessibility() } }
+    var title: String { didSet { applyTitle(); updateAccessibility() } }
+
+    /// Optional rich title. Screens that emphasise keywords inside a sentence — the setup steps
+    /// bolding "Settings" and "Keyboards" — set this so the emphasis survives the move onto Studio
+    /// chrome. `title` stays the plain string and remains what VoiceOver reads.
+    var attributedTitle: NSAttributedString? { didSet { applyTitle() } }
     var subtitle: String? { didSet { applySubtitle(); updateAccessibility() } }
     /// Optional VoiceOver hint describing what activating the row does.
     var hint: String? { didSet { updateAccessibility() } }
@@ -92,7 +97,8 @@ final class StudioRowView: UIControl {
         setSymbol(symbolName)
 
         StudioTypography.apply(.cardTitle, to: titleLabel)
-        titleLabel.text = title
+        titleLabel.numberOfLines = 0
+        applyTitle()
         StudioTypography.apply(.subtitle, to: subtitleLabel)
 
         textStack.axis = .vertical
@@ -182,6 +188,16 @@ final class StudioRowView: UIControl {
     private func applySubtitle() {
         subtitleLabel.text = subtitle
         subtitleLabel.isHidden = (subtitle?.isEmpty ?? true)
+    }
+
+    /// Rich title wins when supplied; the plain string is the fallback and the VoiceOver source.
+    private func applyTitle() {
+        if let attributedTitle {
+            titleLabel.attributedText = attributedTitle
+        } else {
+            titleLabel.attributedText = nil
+            titleLabel.text = title
+        }
     }
 
     private func applyPalette() {

@@ -188,7 +188,12 @@ class StudioScreenViewController: UIViewController {
         cap.isActive = true
     }
 
-    func addSection(title: String, rows: [StudioRowView]) {
+    /// Builds a titled card of rows.
+    ///
+    /// `footnote` renders under the card in the same muted style a grouped table footer used, so
+    /// screens converted to the Studio chrome keep the trailing explanations they already had
+    /// rather than dropping them on the floor.
+    func addSection(title: String, rows: [StudioRowView], footnote: String? = nil) {
         let section = UIStackView()
         section.axis = .vertical
         section.spacing = StudioMetrics.Spacing.s
@@ -202,7 +207,18 @@ class StudioScreenViewController: UIViewController {
             if index < rows.count - 1 { card.addArrangedSubview(card.makeDivider()) }
         }
         section.addArrangedSubview(card)
+        if let footnote { section.addArrangedSubview(makeFootnoteLabel(footnote)) }
         contentStack.addArrangedSubview(section)
+    }
+
+    /// Muted trailing explanation, matching the weight of a grouped-table section footer.
+    func makeFootnoteLabel(_ text: String) -> UILabel {
+        let label = UILabel()
+        label.numberOfLines = 0
+        label.text = text
+        StudioTypography.apply(.footnote, to: label, color: palette.textSecondary)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        return label
     }
 
     func removeContent() {
