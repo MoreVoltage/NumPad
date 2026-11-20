@@ -127,6 +127,26 @@ final class ConversionViewLayoutTests: XCTestCase {
         }
     }
 
+    func testLandscapeScrollReachesBothUnitSelectors() throws {
+        let overlay = makeLaidOutView(width: 667, height: 93.5)
+        let scroll = try XCTUnwrap(allSubviews(of: overlay).compactMap { $0 as? UIScrollView }.first)
+        let selectors = allSubviews(of: overlay).compactMap { $0 as? UISegmentedControl }
+            .filter { $0.titleForSegment(at: 0) == "cm" }
+        XCTAssertEqual(selectors.count, 2)
+        let bottomOffset = scroll.contentSize.height - scroll.bounds.height
+        XCTAssertGreaterThan(bottomOffset, 0)
+        for selector in selectors {
+            XCTAssertGreaterThan(selector.convert(selector.bounds, to: scroll).midY, scroll.bounds.maxY)
+        }
+        scroll.setContentOffset(CGPoint(x: 0, y: bottomOffset), animated: false)
+        overlay.layoutIfNeeded()
+        for selector in selectors {
+            let center = CGPoint(x: selector.bounds.midX, y: selector.bounds.midY)
+            let target = try XCTUnwrap(overlay.hitTest(selector.convert(center, to: overlay), with: nil))
+            XCTAssertTrue(target === selector || target.isDescendant(of: selector))
+        }
+    }
+
     func testInsertComputesConversionThroughDelegate() {
         final class Spy: ConversionViewDelegate {
             var computed: String?
