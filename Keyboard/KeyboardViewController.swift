@@ -344,6 +344,7 @@ class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedback {
     /// `mathPreviewTrigger.keyboardDidEditText()` directly — see `tapped`.
     override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
+        guard !ignoresHostTextCallbacksForTesting else { return }
         scheduleMathPreviewRefresh()
     }
 
@@ -351,7 +352,17 @@ class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedback {
     /// before the cursor," so the chip must react here too, not just on text edits.
     override func selectionDidChange(_ textInput: UITextInput?) {
         super.selectionDidChange(textInput)
+        guard !ignoresHostTextCallbacksForTesting else { return }
         scheduleMathPreviewRefresh()
+    }
+
+    /// DEBUG UI-test hook (`MathPreviewTestHooks`); always false in release builds.
+    private var ignoresHostTextCallbacksForTesting: Bool {
+        #if DEBUG
+        return MathPreviewTestHooks.ignoresHostTextCallbacks
+        #else
+        return false
+        #endif
     }
 
     /// Consecutive repeats in the current continuous-backspace hold; resets when the hold ends.
