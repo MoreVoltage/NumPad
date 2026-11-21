@@ -1,0 +1,30 @@
+# MOR-400 independent review
+
+**Verdict — approve-with-nits.** Reviewed `478430f5..c5a9dbdc` against live 2.1.1 (15). Removing the view eliminates its hit-test area on every keyboard layout, including iPad. I found no blocking product regression.
+
+## Findings by severity
+
+1. **Low — the UI test can change a pool simulator’s settings.** The result report mentions skipping a simulator without NumPad enabled. The test itself has no such skip. `ScreenshotCaptureTests.swift:167` calls `launchNumPadOnTypingSurface`, whose `ensureKeyboardEnabled()` opens Settings and taps Add New Keyboard when NumPad is absent (`UITestSupport.swift:122–137`). On a shared pool, select an already-configured device outside the test or use a read-only preflight and skip before that helper. This review ran only the requested unit target.
+2. **Low — the report overstates the Full Access explanation.** H2 in `OPUS_RESULT_MOR400.md` attributes a missing seen-version to the sandbox. Apple permits reads from shared containers with Full Access off. Two app launches do not establish that the sheet presented, wrote its seen-version, or that the extension failed to read it. The old chip’s lack of a dismiss action is evident directly in its implementation. [Apple’s custom keyboard open-access guide](https://developer.apple.com/documentation/uikit/configuring-open-access-for-a-custom-keyboard)
+3. **Low — the UI regression depends on prior recap state.** The test selects Math and sets entitlements, but never establishes an unseen recap. Restoring the old chip on an installation that already consumed the recap could pass. For a deterministic red case, seed the app’s unseen state before displaying the keyboard and prevent automatic recap presentation during setup. The author’s reported red run caught the original accessible chip on iPhone. With `continueAfterFailure = false`, that failure alone does not show that either subsequent tap failed.
+
+## Product and test coverage
+
+- The diff deletes the view and delegate, construction and constraints, appearance/settings/overlay visibility updates, tap route, and both chip-only visibility helpers. All four project records for the view are removed. The keyboard source tree has no remaining promotion references. The adjacent live-math chip keeps its installation, refresh, overlay suppression, and tap handling. Converter code and target membership are unchanged.
+- The app still schedules gated presentation, marks the recap seen, and can force presentation through the release deep-link route. Only the obsolete bullet changed in the sheet. Its reminder action still requests authorization and schedules one nonrepeating 24-hour local notification. The app delegate installs the tap handler, which forwards the recap URL to the root controller. The existing gate, route, and recording-notification-center tests exercise these decisions. Actual OS delivery and sheet presentation were assessed by code tracing.
+- Both existing app-group keys retain readers and writers in the app. Existing seen versions and scheduled reminders retain their meaning. There is no chip-specific persisted key to migrate. Two optional cleanups remain in the original wiring. The Keyboard sources phase still includes the now-unused `WhatsNew.swift`, and `markSeen()` still broadcasts a general settings change that can make an active keyboard dismiss overlays and reload. Neither can display the promotion.
+- Three new unit checks inspect source text, a filename, or the project file. Acceptable as supplementary guards against restoring this implementation in an app-hosted suite. They require a readable checkout at the compiled source path, can flag comments, and can miss a renamed promotion. The UI test supplies the behavioral guard. It requires the actual NumPad keyboard, checks accessibility and hittability, taps both keys, and reads back `+-` from the host field. A screenshot alone could not verify that. The recorded before/after evidence is iPhone-only. iPad hit testing remains unverified on hardware or simulator.
+
+## Remaining store links — hypothesis, high confidence
+
+The locked-key, locked-pack and locked-conversion handlers all reach the same helper (`KeyboardViewController.swift:613, 1071, 1141`). At line 324 it walks the responder chain, dispatches the one-argument `openURL:` selector, ignores its result, and reports success whenever it finds a responder. All three callers then count a store open. A missing responder returns false. A responding UIApplication can produce a false-positive open count.
+
+Apple documents failure of this legacy method for apps built with the iOS 18 SDK on iOS 18, and current UIKit documentation describes the method as ineffective. I have high confidence the three links fail on modern builds when dispatch reaches UIApplication. The precise responder and actual launch outcome for these keyboard flows were not observed. The SDK linkage condition matters when extrapolating to older binaries. This predates MOR-400. [iOS 18 release notes, UIApplication](https://developer.apple.com/documentation/ios-ipados-release-notes/ios-ipados-18-release-notes) · [UIApplication.openURL](https://developer.apple.com/documentation/uikit/uiapplication/openurl(_:))
+
+## Draft PR #12
+
+Local Git history and diffs show that both approaches share the removal in `746b52e9`. Draft tip `49a8c023` restores a top-leading banner with a separate dismiss button and persistent extension-private dismissal. Until dismissal, it still overlays the grid and its open button still uses the legacy helper. The draft also carries keyboard-selection, purchase/onboarding and CI changes. The reviewed cherry-pick isolates the removal on the live base and preserves its version/build.
+
+## Independent verification
+
+One gated workspace test run on sim-pool-1 with parallel testing disabled and DerivedData at `/tmp/key-opus/p16-dd` completed successfully. **311 unit tests passed, zero failures.** The pool confirmed return of the simulator. CocoaPods deployment installation left tracked files unchanged. The UI test and iPad scenario were not rerun.
