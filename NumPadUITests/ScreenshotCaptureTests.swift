@@ -243,3 +243,184 @@ final class ScreenshotCaptureTests: XCTestCase {
         }
     }
 }
+
+// MARK: - ========================================================================================
+// APP STORE PREVIEW VIDEO DRIVER — not a correctness suite. Drives one short, real interaction
+// sequence on NumPad's own keys while the host records the simulator screen with
+// `xcrun simctl io <udid> recordVideo`. Nothing here renders, composites or fakes a frame: the
+// video is whatever the simulator shows while this test taps real keys.
+//
+// Setup (not meant for the video): enable the keyboard, skip onboarding, dismiss the app's own
+// one-shot What's New sheet, pick the Math pack.
+// Segment A (live math): type 1 2 * 8 on NumPad's Math pack → the "= 96" chip appears with no
+// extra tap → tap the chip → the field reads 96.
+// Segment B (converter): long-press "=" → Convert overlay (Length) → type 12 on the numpad keys →
+// pick in → cm → Insert → the field gains 30.48.
+//
+// Recording sync (optional): when `PREVIEW_MARKER_DIR` is set (pass it to xcodebuild as
+// `TEST_RUNNER_PREVIEW_MARKER_DIR`), the test writes `start` once the keyboard is up and waits up
+// to 20s for the host to write `recording` (written after recordVideo starts), then writes `stop`
+// at the end. Without the variable the test still runs; the host just records the whole run.
+//
+
+
+final class PreviewVideoCaptureTests: XCTestCase {
+
+    /// Pause after each key tap so a viewer can follow the typing.
+    private static let keyPause: TimeInterval = 0.45
+    /// Hold on each "result" frame so it reads in the video.
+    private static let holdPause: TimeInterval = 2.0
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+    }
+
+    func testPreviewVideo_liveMathThenConverter() throws {
+        // Pro entitlement keeps lock chips off every key and makes the Length converter reachable;
+        // "regular" is the Default keyboard-height preset (300pt base on iPhone).
+        let routes = ["entitle?pro=1", "preset?value=regular"]
+        // Enable the keyboard first so the non-skipped launch below doesn't push the enable guide
+        // (which would block the What's New sheet), then launch WITHOUT -skipOnboarding: that flag
+        // also suppresses the app's one-shot What's New sheet, and only that sheet clears the
+        // keyboard's "What's New" pill (it would otherwise cover the Math row's + and - keys).
+        // A fresh simulator only lists NumPad under Add New Keyboard after the app has run once.
+        // (-skipOnboarding here marks onboarding done but does not consume the What's New one-shot.)
+        launchNumPad(debugRoutes: routes).terminate()
+        guard ensureKeyboardEnabled() else { return }
+        let setupApp = launchNumPad(skipOnboarding: false, debugRoutes: routes)
+        let skipOnboarding = setupApp.buttons["Skip"]
+        if skipOnboarding.waitForExistence(timeout: 10) {
+            skipOnboarding.tap()
+        }
+        let whatsNewShown = dismissWhatsNewSheetIfShown(in: setupApp)
+        selectMathPack(in: setupApp)
+
+        guard let (app, field, numPadActive) = launchNumPadOnTypingSurface(extraDebugRoutes: routes) else {
+            XCTFail("could not raise any keyboard on the debug typing surface")
+            return
+        }
+        guard numPadActive else {
+            attachScreenshot(named: "preview-numpad-not-active")
+            XCTFail("could not switch the active keyboard to NumPad")
+            return
+        }
+
+        let recordingAcked = signalRecordingStartAndWait()
+        defer { writeMarker("stop") }
+        Thread.sleep(forTimeInterval: 1.5) // clean opening frame
+        attachScreenshot(named: "00-open")
+
+        // Segment A — live math chip.
+        tapKeys(["1", "2", "*", "8"], in: app)
+        let chip = app.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH 'Insert calculated result'")).firstMatch
+        let chipAppeared = chip.waitForExistence(timeout: 3)
+        let chipLabel = chipAppeared ? chip.label : "<none>"
+        Thread.sleep(forTimeInterval: Self.holdPause)
+        attachScreenshot(named: "01-chip-96")
+        XCTAssertTrue(chipAppeared, "live-math chip did not appear after typing 12*8")
+        chip.tap()
+        Thread.sleep(forTimeInterval: Self.holdPause)
+        let valueAfterChip = String(describing: field.value ?? "<nil>")
+        attachScreenshot(named: "02-inserted-96")
+
+        // Segment B — converter via long-press "=".
+        tapKeys(["Space"], in: app)
+        let equalsKey = app.buttons["="]
+        XCTAssertTrue(equalsKey.waitForExistence(timeout: 5), "'=' key not found on the keyboard")
+        equalsKey.press(forDuration: 0.8)
+        let convertTitle = app.staticTexts["Convert"]
+        XCTAssertTrue(convertTitle.waitForExistence(timeout: 5), "ConversionView title never appeared")
+        Thread.sleep(forTimeInterval: 1.0)
+        tapKeys(["1", "2"], in: app)
+        let unitsPicked = pickUnits(from: "in", to: "cm", in: app)
+        Thread.sleep(forTimeInterval: Self.holdPause)
+        attachScreenshot(named: "03-converter-12-in-to-cm")
+        let insert = app.buttons["Insert"]
+        XCTAssertTrue(insert.waitForExistence(timeout: 3), "converter Insert button missing")
+        insert.tap()
+        Thread.sleep(forTimeInterval: Self.holdPause + 0.5)
+        let valueAfterConvert = String(describing: field.value ?? "<nil>")
+        attachScreenshot(named: "04-inserted-conversion")
+
+        let note = XCTAttachment(string: [
+            "recording ack received: \(recordingAcked)",
+            "What's New sheet shown and dismissed in setup: \(whatsNewShown)",
+            "chip appeared within 3s after '8' (no extra tap): \(chipAppeared)",
+            "chip label: \(chipLabel)",
+            "field value after chip tap: \(valueAfterChip)",
+            "converter units picked (in -> cm): \(unitsPicked)",
+            "field value after converter Insert: \(valueAfterConvert)",
+        ].joined(separator: "\n"))
+        note.name = "preview-outcome"
+        note.lifetime = .keepAlways
+        add(note)
+    }
+
+    // MARK: - Helpers
+
+    /// The app's own one-shot 2.0.3 "What's New" sheet auto-presents ~1s after launch on a fresh
+    /// install; while it has never been shown, the keyboard draws a "What's New" pill over the Math
+    /// row. Letting the sheet show and tapping its own "Not now" is the normal user path that clears it.
+    @discardableResult
+    private func dismissWhatsNewSheetIfShown(in app: XCUIApplication) -> Bool {
+        let notNow = app.buttons["Not now"]
+        guard notNow.waitForExistence(timeout: 8) else { return false }
+        notNow.tap()
+        Thread.sleep(forTimeInterval: 1.0)
+        return true
+    }
+
+    private func selectMathPack(in app: XCUIApplication) {
+        let packsRow = app.staticTexts["Keyboard Packs"]
+        XCTAssertTrue(packsRow.waitForExistence(timeout: 20), "Home row 'Keyboard Packs' never appeared")
+        packsRow.tap()
+        let mathRow = app.staticTexts["Math"]
+        XCTAssertTrue(mathRow.waitForExistence(timeout: 10), "'Math' pack row never appeared")
+        mathRow.tap()
+    }
+
+    private func tapKeys(_ keys: [String], in app: XCUIApplication) {
+        for key in keys {
+            let button = app.buttons[key]
+            XCTAssertTrue(button.waitForExistence(timeout: 5), "key '\(key)' not found on the keyboard")
+            button.tap()
+            Thread.sleep(forTimeInterval: Self.keyPause)
+        }
+    }
+
+    /// The From and To selectors carry identical segment titles, so the n-th match of a unit title
+    /// is the n-th selector in layout order (From, then To). Returns false if either isn't found.
+    private func pickUnits(from: String, to: String, in app: XCUIApplication) -> Bool {
+        let fromMatches = app.buttons.matching(NSPredicate(format: "label == %@", from))
+        let toMatches = app.buttons.matching(NSPredicate(format: "label == %@", to))
+        guard fromMatches.count >= 2, toMatches.count >= 2 else { return false }
+        fromMatches.element(boundBy: 0).tap()
+        Thread.sleep(forTimeInterval: Self.keyPause)
+        toMatches.element(boundBy: 1).tap()
+        Thread.sleep(forTimeInterval: Self.keyPause)
+        return true
+    }
+
+    private var markerDirectory: URL? {
+        ProcessInfo.processInfo.environment["PREVIEW_MARKER_DIR"].map { URL(fileURLWithPath: $0) }
+    }
+
+    private func writeMarker(_ name: String) {
+        guard let dir = markerDirectory else { return }
+        try? Data().write(to: dir.appendingPathComponent(name))
+    }
+
+    /// Writes `start` and waits for the host's `recording` ack. Returns whether the ack arrived.
+    private func signalRecordingStartAndWait() -> Bool {
+        guard let dir = markerDirectory else { return false }
+        writeMarker("start")
+        let ack = dir.appendingPathComponent("recording").path
+        let deadline = Date(timeIntervalSinceNow: 20)
+        while Date() < deadline {
+            if FileManager.default.fileExists(atPath: ack) { return true }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        return false
+    }
+}
