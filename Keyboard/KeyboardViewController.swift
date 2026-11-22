@@ -20,6 +20,12 @@ class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedback {
     /// always draws on top) and toggled hidden/visible rather than added/removed — it's shown and
     /// hidden far more often than any overlay.
     private var mathPreviewChip: MathPreviewChipView?
+    private var lockedTapHint: LockedTapHintView?
+    private lazy var lockedTapHintCoordinator: LockedTapHintCoordinator = {
+        let coordinator = LockedTapHintCoordinator()
+        coordinator.surface = self
+        return coordinator
+    }()
     /// The decision backing whatever the chip currently shows, so a tap knows exactly what raw text
     /// to delete and what to insert without re-parsing.
     private var pendingMathPreviewDecision: MathPreviewChip.Decision?
@@ -213,6 +219,11 @@ class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedback {
         }
     }
 
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if lockedTapHint != nil { lockedTapHintCoordinator.cancel() }
+    }
+
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
 
@@ -314,26 +325,6 @@ class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedback {
         scheduleMathPreviewRefresh()
     }
 
-    /// Open the container app via its `numpad://` URL scheme.
-    ///
-    /// A keyboard extension's `extensionContext.open(_:)` does nothing — that API only opens the
-    /// containing app for Today widgets, not keyboards. The working technique is to walk the
-    /// responder chain to the object that still responds to the legacy `openURL:` selector
-    /// (UIApplication) and invoke it. Requires Full Access.
-    @discardableResult
-    func openContainerApp(_ url: URL) -> Bool {
-        let selector = NSSelectorFromString("openURL:")
-        var responder: UIResponder? = self
-        while let current = responder {
-            if current.responds(to: selector) {
-                current.perform(selector, with: url)
-                return true
-            }
-            responder = current.next
-        }
-        return false
-    }
-    
     /// Consecutive repeats in the current continuous-backspace hold; resets when the hold ends.
     private var continuousDeleteCount = 0
     private var lastContinuousDeleteAt = Date.distantPast
@@ -604,15 +595,9 @@ private extension KeyboardViewController {
         // List overlays (clipboard / snippets / result tape) have their own controls; swallow any
         // numpad tap so it doesn't type into the host document behind the overlay.
         if clipboardView != nil || snippetsView != nil || resultTapeView != nil { return }
-        // Premium gating: a key shown with a lock chip must behave as locked. Deep-link to the
-        // Store instead of acting. Checked before every other case.
-        if Monetization.isKeyLocked(pack: effectiveKeyboardType, row: position.0) {
-            LockFunnelCounters.incrementLockedKeyTaps()
-            // The source query lets the app attribute the store visit (funnel analytics).
-            // Nothing the user typed is ever included.
-            if let url = URL(string: "numpad://store-preview?source=key_lock"), openContainerApp(url) {
-                LockFunnelCounters.incrementStoreDeeplinkOpens()
-            }
+        // Consume the locked key without writing to the host or launching another app.
+        if LockedTapResponse.handleKeyTap(isLocked: Monetization.isKeyLocked(pack: effectiveKeyboardType, row: position.0),
+                                          presenter: self) {
             return
         }
         if item.role == .returnKey {
@@ -1066,11 +1051,7 @@ extension KeyboardViewController: PackPickerViewDelegate {
     }
 
     func packPickerView(_ view: PackPickerView, didSelectLocked type: KeyboardType) {
-        dismissOverlays()
-        LockFunnelCounters.incrementLockedKeyTaps()
-        if let url = URL(string: "numpad://store-preview?source=pack_picker"), openContainerApp(url) {
-            LockFunnelCounters.incrementStoreDeeplinkOpens()
-        }
+        LockedTapResponse.handleLockedOverlaySelection(source: .packPicker, presenter: self)
     }
 
     func packPickerViewDidRequestClose(_ view: PackPickerView) {
@@ -1133,14 +1114,7 @@ extension KeyboardViewController: ConversionViewDelegate {
         dismissOverlays()
     }
     func conversionViewDidSelectLockedCategory(_ view: ConversionView) {
-        dismissOverlays()
-        LockFunnelCounters.incrementLockedKeyTaps()
-        // Distinct source from "key_lock"/"pack_picker" so the store-visit funnel can attribute
-        // this entry point separately; StoreViewController.source has no per-source copy switch
-        // (it's only used for Analytics attribution), so any new source string is safe.
-        if let url = URL(string: "numpad://store-preview?source=conversion_lock"), openContainerApp(url) {
-            LockFunnelCounters.incrementStoreDeeplinkOpens()
-        }
+        LockedTapResponse.handleLockedOverlaySelection(source: .conversionLock, presenter: self)
     }
 }
 
@@ -1166,6 +1140,58 @@ extension KeyboardViewController: ResultTapeViewDelegate {
     }
     func resultTapeViewDidRequestClose(_ view: ResultTapeView) {
         dismissOverlays()
+    }
+}
+
+// MARK: - Locked-item feedback
+extension KeyboardViewController: LockedTapHintPresenting, LockedTapHintSurface {
+    func showLockedTapHint(_ message: String) {
+        lockedTapHintCoordinator.present(message)
+    }
+
+    func dismissOverlaysForLockedTap() {
+        dismissOverlays()
+    }
+
+    func lockedTapHintShow(_ message: String) {
+        UIAccessibility.post(notification: .announcement, argument: message)
+        guard let container = inputView else { return }
+        let hint: LockedTapHintView
+        if let existing = lockedTapHint {
+            hint = existing
+        } else {
+            hint = LockedTapHintView(frame: container.bounds)
+            hint.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            hint.alpha = 0
+            container.addSubview(hint)
+            lockedTapHint = hint
+        }
+        hint.setMessage(message)
+        container.bringSubviewToFront(hint)
+        hint.isHidden = false
+        if UIAccessibility.isReduceMotionEnabled {
+            hint.alpha = 1
+        } else {
+            UIView.animate(withDuration: 0.15, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction],
+                           animations: { hint.alpha = 1 })
+        }
+    }
+
+    func lockedTapHintFadeOut(completion: @escaping () -> Void) {
+        guard let hint = lockedTapHint, !hint.isHidden else { completion(); return }
+        if UIAccessibility.isReduceMotionEnabled {
+            hint.alpha = 0
+            completion()
+        } else {
+            UIView.animate(withDuration: 0.2, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction],
+                           animations: { hint.alpha = 0 }, completion: { _ in completion() })
+        }
+    }
+
+    func lockedTapHintDidHide() {
+        lockedTapHint?.layer.removeAllAnimations()
+        lockedTapHint?.alpha = 0
+        lockedTapHint?.isHidden = true
     }
 }
 
