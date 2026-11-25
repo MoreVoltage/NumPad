@@ -24,8 +24,16 @@ enum MathPreviewCounters {
 
     // MARK: - Extension side (increment only; called from the keyboard's UI/tap handling)
 
-    static func incrementShown() { shown += 1 }
-    static func incrementInserted() { inserted += 1 }
+    static func incrementShown() {
+        #if DEBUG
+        shown += 1
+        #endif
+    }
+    static func incrementInserted() {
+        #if DEBUG
+        inserted += 1
+        #endif
+    }
 
     // MARK: - App side (read + flush)
 
@@ -41,15 +49,9 @@ enum MathPreviewCounters {
         }
     }
 
-    /// Call once per app foreground, alongside `LockFunnelCounters.flushIfNeeded()`. Logs one
-    /// aggregated event when any counter is non-zero, then drains exactly the amounts just read —
-    /// subtracting (not zeroing outright) so a concurrent extension-side increment between the read
-    /// and the write below isn't silently lost (same race as LockFunnelCounters; see its doc).
-    static func flushIfNeeded() {
-        let snapshot = Snapshot(shown: shown, inserted: inserted)
-        guard snapshot.hasActivity else { return }
-        Analytics.logEvent(name: "math_preview_engagement", attributes: snapshot.analyticsAttributes)
-        shown -= snapshot.shown
-        inserted -= snapshot.inserted
+    /// Clear aggregate values left by older builds. Never send keyboard events off device.
+    static func discardLegacyCounts() {
+        if shown != 0 { shown = 0 }
+        if inserted != 0 { inserted = 0 }
     }
 }

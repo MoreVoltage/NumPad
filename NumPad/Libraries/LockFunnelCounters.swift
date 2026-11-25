@@ -20,9 +20,21 @@ enum LockFunnelCounters {
 
     // MARK: - Extension side (increment only; called from the keyboard's UI/tap handling)
 
-    static func incrementLockImpressions() { lockImpressions += 1 }
-    static func incrementLockedKeyTaps() { lockedKeyTaps += 1 }
-    static func incrementStoreDeeplinkOpens() { storeDeeplinkOpens += 1 }
+    static func incrementLockImpressions() {
+        #if DEBUG
+        lockImpressions += 1
+        #endif
+    }
+    static func incrementLockedKeyTaps() {
+        #if DEBUG
+        lockedKeyTaps += 1
+        #endif
+    }
+    static func incrementStoreDeeplinkOpens() {
+        #if DEBUG
+        storeDeeplinkOpens += 1
+        #endif
+    }
 
     // MARK: - App side (read + flush)
 
@@ -39,20 +51,10 @@ enum LockFunnelCounters {
         }
     }
 
-    /// Call once per app foreground. Logs one aggregated event when any counter is non-zero, then
-    /// drains exactly the amounts just read.
-    ///
-    /// Subtracting the snapshot (rather than zeroing outright) matters because the keyboard
-    /// extension's `+= 1` increments race this read across processes: if the extension bumps a
-    /// counter again in the moment between this read and the write below, a flat zero would
-    /// silently clobber that fresh increment. Subtracting only what was observed here leaves any
-    /// concurrent increment intact for the next flush instead of losing it.
-    static func flushIfNeeded() {
-        let snapshot = Snapshot(lockImpressions: lockImpressions, lockedKeyTaps: lockedKeyTaps, storeDeeplinkOpens: storeDeeplinkOpens)
-        guard snapshot.hasActivity else { return }
-        Analytics.logEvent(name: "keyboard_lock_funnel", attributes: snapshot.analyticsAttributes)
-        lockImpressions -= snapshot.lockImpressions
-        lockedKeyTaps -= snapshot.lockedKeyTaps
-        storeDeeplinkOpens -= snapshot.storeDeeplinkOpens
+    /// Clear aggregate values left by older builds. Never send keyboard events off device.
+    static func discardLegacyCounts() {
+        if lockImpressions != 0 { lockImpressions = 0 }
+        if lockedKeyTaps != 0 { lockedKeyTaps = 0 }
+        if storeDeeplinkOpens != 0 { storeDeeplinkOpens = 0 }
     }
 }

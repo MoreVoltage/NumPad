@@ -73,12 +73,9 @@ class ViewController: UIViewController {
         }
         deepLinkObserver = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self = self else { return }
-            // Funnel analytics that must run on every foreground, independent of the launch and
-            // paywall gates below: the keyboard lock-funnel counters the extension bumps (it has no
-            // Firebase of its own).
-            LockFunnelCounters.flushIfNeeded()
-            // Same pattern for the Live Math Preview engagement counters.
-            MathPreviewCounters.flushIfNeeded()
+            // Upgrades can carry these old counters in the app group. Discard them locally.
+            LockFunnelCounters.discardLegacyCounts()
+            MathPreviewCounters.discardLegacyCounts()
             self.handlePendingDeepLink()
             if self.launchFinished, self.skipFirstRunFlowsForTesting == false {
                 self.scheduleWhatsNewIfNeeded()
