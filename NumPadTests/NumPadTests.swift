@@ -1229,6 +1229,61 @@ final class MathPreviewChipTests: XCTestCase {
     }
 }
 
+/// Regression net for the 2.1.1 "chip only appears after an extra tap" bug. iOS does not call
+/// `textDidChange`/`selectionDidChange` back into a keyboard extension after the extension's own
+/// `textDocumentProxy` edits, so the chip must be driven from the key-tap path alone. These tests
+/// model exactly that: the fake document is mutated the way `insertText` mutates the proxy, the
+/// tap path pokes the scheduler, and NO system text/selection callback is ever simulated.
+final class MathPreviewRefreshSchedulerTests: XCTestCase {
+    private final class Harness {
+        var text = ""
+        var shown: [MathPreviewChip.Decision] = []
+        var hideCount = 0
+        var onShow: (() -> Void)?
+        lazy var scheduler = MathPreviewRefreshScheduler(
+            debounceInterval: 0.01,
+            isActive: { true },
+            textBeforeCursor: { [unowned self] in self.text },
+            decimalSeparator: { "." },
+            onShow: { [unowned self] decision in self.shown.append(decision); self.onShow?() },
+            onHide: { [unowned self] in self.hideCount += 1 })
+
+        /// What `KeyboardViewController`'s key-tap path does: mutate the document, then poke.
+        func tapKey(_ key: String) {
+            text += key
+            scheduler.keyboardDidEditDocument()
+        }
+    }
+
+    func testChipAppearsAfterTypingCompleteExpressionWithNoExtraTap() {
+        let harness = Harness()
+        let shown = expectation(description: "chip shown from the key-tap path alone")
+        harness.onShow = { shown.fulfill() }
+        ["1", "2", "*", "8"].forEach(harness.tapKey)
+        wait(for: [shown], timeout: 1)
+        XCTAssertEqual(harness.shown.last?.displayText, "96")
+        XCTAssertEqual(harness.shown.last?.expression, "12*8")
+    }
+
+    func testIncompleteExpressionNeverShowsTheChip() {
+        let harness = Harness()
+        ["1", "2", "*"].forEach(harness.tapKey)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertTrue(harness.shown.isEmpty)
+    }
+
+    func testNonExpressionKeystrokeHidesImmediatelyAndCancelsThePendingRefresh() {
+        let harness = Harness()
+        ["1", "2", "*", "8"].forEach(harness.tapKey)
+        XCTAssertTrue(harness.scheduler.hasPendingRefresh)
+        harness.tapKey(" ")
+        XCTAssertFalse(harness.scheduler.hasPendingRefresh, "a stale timer must not show the chip after a space")
+        XCTAssertGreaterThan(harness.hideCount, 0)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertTrue(harness.shown.isEmpty)
+    }
+}
+
 final class MathPreviewCountersSnapshotTests: XCTestCase {
     func testHasActivityIsFalseOnlyWhenBothCountersAreZero() {
         XCTAssertFalse(MathPreviewCounters.Snapshot(shown: 0, inserted: 0).hasActivity)
