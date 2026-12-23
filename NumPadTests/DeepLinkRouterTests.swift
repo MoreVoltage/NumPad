@@ -17,6 +17,16 @@ final class DeepLinkRouterTests: XCTestCase {
         XCTAssertEqual(DeepLinkRouter.parse(url), .storePreview(source: "deep_link"))
     }
 
+    func test_parseFeaturesGuideWithSource() {
+        let url = URL(string: "numpad://features-guide?source=keyboard_promo")!
+        XCTAssertEqual(DeepLinkRouter.parse(url), .featuresGuide(source: "keyboard_promo"))
+    }
+
+    func test_parseFeaturesGuideDefaultSource() {
+        let url = URL(string: "numpad://features-guide")!
+        XCTAssertEqual(DeepLinkRouter.parse(url), .featuresGuide(source: "deep_link"))
+    }
+
     func test_parseRejectsUnknownSchemeAndHost() {
         XCTAssertNil(DeepLinkRouter.parse(URL(string: "https://example.com/store-preview")!))
         XCTAssertNil(DeepLinkRouter.parse(URL(string: "numpad://unknown")!))

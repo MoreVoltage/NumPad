@@ -15,18 +15,28 @@ enum QwertyCorrectionConfidence {
         case autoApply
     }
 
-    /// Conservative measured policy: edit-distance ≤1, typed length ≥3, checker head, and
+    /// Conservative measured policy: edit-distance ==1, typed length ≥3, checker head, and
     /// a clear frequency margin when ranks are known. Designed to prioritize precision.
-    static func decide(_ features: Features) -> Decision {
+    ///
+    /// The rank cap, runner-up margin, and required edit distance come from `parameters`,
+    /// defaulting to `QwertyCorrectionTuner.standardParameters` — exactly the values that
+    /// shipped as literals here — so every existing call site (including the confidence
+    /// release-gate harness) is byte-identical to the pre-tuner behavior. Only the keyboard
+    /// host passes a non-default posture, and only behind the
+    /// `qwerty_adaptive_confidence_enabled` Remote Config switch (default false).
+    static func decide(_ features: Features,
+                       parameters: QwertyCorrectionTuner.Parameters
+                           = QwertyCorrectionTuner.standardParameters) -> Decision {
         guard features.typedLength >= 3 else { return .suggestOnly }
-        guard features.editDistance == 1 else { return .suggestOnly }
+        guard features.editDistance == parameters.requiredEditDistance else { return .suggestOnly }
         guard features.firstCheckerIndex == 0 else { return .suggestOnly }
         guard !features.isPersonalCandidate else { return .autoApply }
         if let rank = features.candidateFrequencyRank {
-            if let runner = features.runnerUpFrequencyRank, runner - rank < 5 {
+            if let runner = features.runnerUpFrequencyRank,
+               runner - rank < parameters.minimumRunnerUpMargin {
                 return .suggestOnly
             }
-            guard rank <= 5000 else { return .suggestOnly }
+            guard rank <= parameters.maximumCandidateFrequencyRank else { return .suggestOnly }
         }
         return .autoApply
     }

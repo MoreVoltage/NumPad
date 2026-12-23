@@ -12,6 +12,8 @@ import UIKit
 enum DeepLinkRoute: Equatable {
     case storePreview(source: String)
     case profileDocument(URL)
+    /// Production Features & Guide route (`numpad://features-guide?source=…`).
+    case featuresGuide(source: String)
     #if DEBUG
     case debug(DebugDeepLinkRoute)
     #endif
@@ -84,12 +86,24 @@ enum DeepLinkRouter {
                 .queryItems?.first { $0.name == "source" }?.value
             return .storePreview(source: source ?? "deep_link")
         }
+        if url.host == "features-guide" {
+            let source = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                .queryItems?.first { $0.name == "source" }?.value
+            return .featuresGuide(source: source ?? "deep_link")
+        }
         #if DEBUG
         if let debug = DebugDeepLinkRoute.parse(url) {
             return .debug(debug)
         }
         #endif
         return nil
+    }
+
+    /// Pushes the Features & Guide screen from the active navigation context under `host`.
+    /// Used by the What’s New campaign (and DEBUG `numpad://debug/guide`).
+    @discardableResult
+    static func presentFeaturesGuide(from host: UIViewController) -> Bool {
+        push(FeaturesGuideViewController(), from: host)
     }
 
     /// Presents `route` from the active navigation context under `host`.
@@ -104,6 +118,10 @@ enum DeepLinkRouter {
             return push(store, from: host)
         case .profileDocument(let url):
             return push(MoveSetupsViewController(importURL: url), from: host)
+        case .featuresGuide(let source):
+            WhatsNewCampaign.noteOpenedFromDeepLink()
+            Analytics.logEvent(name: "features_guide_opened", attributes: ["source": source])
+            return presentFeaturesGuide(from: host)
         #if DEBUG
         case .debug(let debugRoute):
             return presentDebug(debugRoute, from: host)
@@ -311,7 +329,7 @@ enum DeepLinkRouter {
             host.present(DebugTypingViewController(), animated: true)
             return true
         case .featuresGuide:
-            return push(FeaturesGuideViewController(), from: host)
+            return presentFeaturesGuide(from: host)
         case .fullKeyboard(let enabled):
             FeatureFlags.fullKeyboardEnabled = enabled
             SettingsSync.post()

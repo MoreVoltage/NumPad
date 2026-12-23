@@ -35,6 +35,8 @@ final class QwertySpellChecker: QwertyCorrectionSpellChecking {
                             frequencyLexicon: QwertyFrequencyLexicon,
                             userRejected: Set<String>,
                             isUserKnownWord: Bool,
+                            confidenceParameters: QwertyCorrectionTuner.Parameters
+                                = QwertyCorrectionTuner.standardParameters,
                             personalBoost: (String) -> Int,
                             isPersonalCandidate: (String) -> Bool)
         -> QwertyCorrectionEvaluation {
@@ -46,6 +48,7 @@ final class QwertySpellChecker: QwertyCorrectionSpellChecking {
             word: word,
             userRejected: userRejected,
             isUserKnownWord: isUserKnownWord,
+            confidenceParameters: confidenceParameters,
             personalBoost: personalBoost,
             isPersonalCandidate: isPersonalCandidate)
     }

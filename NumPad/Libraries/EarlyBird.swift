@@ -97,9 +97,10 @@ enum EarlyBird {
     /// in-app pre-prompt rather than unprompted at launch.
     static func requestUpdatesAuthorizationThenSchedule() {
         let center = UNUserNotificationCenter.current()
-        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+        center.requestAuthorization(options: PushRegistration.authorizationOptions) { granted, _ in
             guard granted else { return }
             addReminders()
+            PushRegistration.registerForRemoteNotificationsIfAuthorized()
         }
     }
 

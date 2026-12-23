@@ -455,4 +455,124 @@ final class QwertyRealisticTypingTests: XCTestCase {
         XCTAssertEqual(app.sheets.count, 0,
                        "alternates must be an attached key callout, never an action sheet")
     }
+    // MARK: - Touch-mechanics helpers (tracker slides need app-anchored coordinates)
+
+    /// The current element for a letter key in EITHER case (autocap relabels the grid — same
+    /// rule as tapKeyEitherCase). Returns nil, without failing, when neither casing exists.
+    private func letterKey(_ app: XCUIApplication, _ character: String) -> XCUIElement? {
+        let lower = app.buttons[character.lowercased()].firstMatch
+        if lower.exists { return lower }
+        let upper = app.buttons[character.uppercased()].firstMatch
+        if upper.exists { return upper }
+        return nil
+    }
+
+    /// App-anchored coordinate at the center of `frame`, captured BEFORE a gesture starts.
+    /// Element-anchored coordinates re-resolve their element while a gesture runs; a
+    /// down-activated layer switch rebuilds the whole grid mid-slide (and a commit relabels
+    /// it), so slide gestures pin their points in stable app space instead.
+    private func appCoordinate(_ app: XCUIApplication, atCenterOf frame: CGRect) -> XCUICoordinate {
+        let appFrame = app.frame
+        return app.coordinate(withNormalizedOffset: CGVector(
+            dx: (frame.midX - appFrame.minX) / appFrame.width,
+            dy: (frame.midY - appFrame.minY) / appFrame.height))
+    }
+
+    // MARK: - 10. Slide-to-retarget (tracker: the RELEASED key commits, never the origin)
+
+    func testSlideToRetargetCommitsReleasedKeyNotOrigin() throws {
+        guard let (app, field) = raiseQwertyTypingSurface() else { return }
+        // t → r deliberately: NEITHER key has alternates (QwertyAlternates map), so even if
+        // the synthesized hold brushed the 0.4s dwell no callout could claim the touch — and
+        // the 0.1s hold stays well under the threshold anyway.
+        guard let tKey = letterKey(app, "t"), let rKey = letterKey(app, "r") else {
+            return XCTFail("t/r keys not found on the letters layer")
+        }
+        let start = appCoordinate(app, atCenterOf: tKey.frame)
+        let end = appCoordinate(app, atCenterOf: rKey.frame)
+        start.press(forDuration: 0.1, thenDragTo: end)
+
+        let text = settledText(of: field)
+        attachScreenshot(named: "slide-retarget")
+        // Case-insensitive by the suite's letter-key rule: the slide's shift interplay is the
+        // tracker/shift-machine contract (unit-tested in QwertyTouchTrackerTests); THIS test
+        // pins WHICH key committed. Exactly one character, and it is r — a "t" here means the
+        // origin committed (the pre-tracker UIControl behavior), "tr" means both did.
+        XCTAssertEqual(text.lowercased(), "r",
+                       "slide must commit the RELEASED key (r), never the origin (t): got '\(text)'")
+    }
+
+    // MARK: - 11. Layer-slide (down on 123, slide to a digit, release types it + restores letters)
+
+    func testLayerSlideFrom123ToDigitTypesDigitAndRestoresLetters() throws {
+        guard let (app, field) = raiseQwertyTypingSurface() else { return }
+        // The symbols layer's digit row shares the letters top row's exact 10-key geometry
+        // (QwertyLayout.symbolRows top vs lettersRows row 1), so "5" will appear precisely
+        // where "t" is now. Capture that point BEFORE the down-activated "123" rebuilds the
+        // grid — the digit's element does not exist yet when the gesture must begin.
+        guard let tKey = letterKey(app, "t") else {
+            return XCTFail("t key not found to derive the digit-5 position")
+        }
+        let digitPoint = appCoordinate(app, atCenterOf: tKey.frame)
+        let layerKey = app.buttons["123"].firstMatch
+        guard layerKey.waitForExistence(timeout: 3) else {
+            return XCTFail("123 layer key not found on the letters layer")
+        }
+        let layerPoint = appCoordinate(app, atCenterOf: layerKey.frame)
+        // Touch-down on 123 switches the layer immediately (down-activated); the SAME
+        // continuous touch slides to the digit and the release commits it via the tracker's
+        // modifier-slide path, which also restores the pre-slide layer.
+        layerPoint.press(forDuration: 0.1, thenDragTo: digitPoint)
+
+        let text = settledText(of: field)
+        attachScreenshot(named: "layer-slide-digit")
+        XCTAssertEqual(text, "5",
+                       "releasing a 123-slide on a digit must type that digit: got '\(text)'")
+        // Letters must restore WITHOUT any further tap: the "123" key exists only on the
+        // letters layer (the symbol layers carry ABC / #+= instead), and a letter key in
+        // either case seals it.
+        XCTAssertTrue(app.buttons["123"].firstMatch.waitForExistence(timeout: 3),
+                      "letters layer must restore automatically after the layer-slide commit")
+        XCTAssertNotNil(letterKey(app, "q"),
+                        "letter keys must be back after the layer-slide commit")
+    }
+
+    // MARK: - 12. Fast alternating burst (rollover's per-touch bookkeeping under speed)
+
+    // TRUE concurrent multitouch rollover is NOT synthesizable through public XCUITest API:
+    // XCUICoordinate has no multi-finger press, and the multi-finger XCUIElement gestures
+    // (twoFingerTap / pinch / rotate) neither place two fingers on arbitrary per-finger
+    // coordinates nor stagger their lifts — and staggered overlapping lifts on distinct keys
+    // ARE rollover. Concurrent semantics (each touch commits on its own up, in up order; a
+    // second down never disturbs the first) are pinned by the pure state-machine suite,
+    // NumPadTests/QwertyTouchTrackerTests (testRolloverInterleavedCommitsInUpOrder,
+    // testRolloverNestedCommitsInUpOrder, testSecondTouchDownDoesNotDisturbTheFirst), and
+    // exercised for real by the device protocol's two-thumb burst step (Part B). This test
+    // covers the E2E slice XCUITest CAN drive: a maximum-speed alternating burst whose
+    // per-touch tracker bookkeeping (highlight → commit → release per touch id) must never
+    // drop or double a character.
+    func testFastAlternatingKeysBurstNoDroppedOrDuplicatedCharacters() throws {
+        guard let (app, field) = raiseQwertyTypingSurface() else { return }
+        guard let tKey = letterKey(app, "t"), let rKey = letterKey(app, "r") else {
+            return XCTFail("t/r keys not found on the letters layer")
+        }
+        // Coordinate taps: key FRAMES are stable across autocap relabels (only labels
+        // change), so two pre-captured app-anchored points let the burst run with zero
+        // re-query pauses — strictly faster than typeOnQwerty's per-character label lookups.
+        let tPoint = appCoordinate(app, atCenterOf: tKey.frame)
+        let rPoint = appCoordinate(app, atCenterOf: rKey.frame)
+        for _ in 0..<6 {
+            tPoint.tap()
+            rPoint.tap()
+        }
+        let text = settledText(of: field)
+        attachScreenshot(named: "alternating-burst")
+        // Count first so a drop/double failure names itself before the exact-string diff.
+        XCTAssertEqual(text.count, 12,
+                       "12 taps must land exactly 12 characters — dropped/duplicated: '\(text)'")
+        // No space was typed, so no boundary pass may rewrite anything; only the leading
+        // autocap capitalizes.
+        XCTAssertEqual(text, "Trtrtrtrtrtr",
+                       "alternating burst must land verbatim: got '\(text)'")
+    }
 }

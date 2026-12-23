@@ -1,0 +1,5 @@
+DRAFT ONLY: do not touch App Store Connect, do not submit, publish, post, spend, or message anyone; do not modify existing files or git; write only the new files named below.
+Task: produce revised drafts that apply an independent reviewer's edits.
+1. Read ~/NumPad/marketing/aso/description-v2.1.2-draft.md and the Astra review ~/NumPad/marketing/aso/description-v2.1.2-review-astra.md. Verify each suggested edit against the source in ~/NumPad/.worktrees/rel-2.1.1-bugfix (478430f5) before applying; reject any edit the source does not support and say why. Write ~/NumPad/marketing/aso/description-v2.1.2-draft-r2.md with clean Variant A and Variant B (B markers kept), an applied/rejected edit table, and char counts.
+2. Read ~/NumPad/marketing/social/2026-11-posts/07-live-math-2-1-1/{trim-plan-30s.md,voiceover-script.md,captions-30s.md,review-astra-30s.md}. Apply supported edits and write captions-30s-r2.md (and trim-plan-30s-r2.md / voiceover-script-r2.md only if they change) in that folder, with an applied/rejected list.
+Then stop.

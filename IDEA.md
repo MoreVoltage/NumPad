@@ -1,0 +1,1 @@
+NumPad is the #1 iOS numberpad app, and has been for years. I'm currently working to make it excellent long-term and have expanded it to include a fully custom keyboard (full qwerty) and am dedicating 5% of my time to boosting it's marketing and growth. It's the only project currently making money and I'd love to see it start reaching at least $1000 earned monthly.

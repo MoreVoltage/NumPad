@@ -44,6 +44,52 @@ final class QwertyKeyButton: UIButton {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
+    // MARK: - Tracker touch forwarding (typing overhaul, workstream A)
+
+    /// When set, every touch in this button's sequence is handed to the target (the
+    /// hosting `QwertyKeyboardView`'s multitouch tracker pipeline) INSTEAD of
+    /// `UIControl`'s own single-touch tracking: the view drives highlight/callout/commit
+    /// from tracker actions and re-fires the registered UIControl targets itself via
+    /// `sendActions`, so the page host observes identical callbacks. Gesture recognizers
+    /// attached to the button (the alternates long-press) are unaffected — UIKit feeds
+    /// recognizers independently of these responder overrides. A weak DIRECT reference
+    /// (not the `next` responder chain), because a grid rebuild can remove this button
+    /// mid-touch and a removed button's responder chain is gone exactly when the final
+    /// `touchesCancelled` still needs delivering.
+    weak var trackerTouchTarget: UIResponder?
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if let target = trackerTouchTarget {
+            target.touchesBegan(touches, with: event)
+            return
+        }
+        super.touchesBegan(touches, with: event)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if let target = trackerTouchTarget {
+            target.touchesMoved(touches, with: event)
+            return
+        }
+        super.touchesMoved(touches, with: event)
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if let target = trackerTouchTarget {
+            target.touchesEnded(touches, with: event)
+            return
+        }
+        super.touchesEnded(touches, with: event)
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if let target = trackerTouchTarget {
+            target.touchesCancelled(touches, with: event)
+            return
+        }
+        super.touchesCancelled(touches, with: event)
+    }
+
     override var isHighlighted: Bool {
         didSet {
             applyColors()

@@ -49,6 +49,13 @@ final class QwertyPageHost: NSObject {
     private let suggestionBar = QwertySuggestionBarView()
     private let keyboardView = QwertyKeyboardView()
     private let spellChecker = QwertySpellChecker()
+
+    /// Confidence-gate deltas for the correction posture computed at the last page activation
+    /// (`refreshAdaptiveConfidencePosture()`). Standard — today's shipped gate — whenever the
+    /// `qwerty_adaptive_confidence_enabled` Remote Config switch (mirrored as
+    /// `FeatureFlags.qwertyAdaptiveConfidenceRemoteEnabled`, default false) is off, which
+    /// makes the entire adaptive path byte-identical to pre-tuner behavior.
+    private var adaptiveConfidenceParameters = QwertyCorrectionTuner.standardParameters
     /// Frequency re-ranker for the checker's raw output (design doc
     /// docs/plans/full-keyboard/2026-07-12-glide-and-accuracy-design.md §1: re-rank,
     /// never replace — `UITextChecker` stays the sole spelling authority). Completions get
@@ -238,6 +245,7 @@ final class QwertyPageHost: NSObject {
             TypingQualityCounters.increment(.pageSwitches)
         }
         typingQualitySession.activate()
+        refreshAdaptiveConfidencePosture()
         stripNumpadContext = fromNumpadPage
         var snapshot = QwertyTouchPersonalizationPersistence.loadConsistentSnapshot(
             currentEpoch: { UserPrefs.qwertyPersonalizationEpoch },
@@ -280,6 +288,26 @@ final class QwertyPageHost: NSObject {
         if typingQualitySession.finish() {
             TypingQualityCounters.increment(.shortAbandonedSessions)
         }
+    }
+
+    /// Once per page appearance: fold the accumulated long-run counters through the bounded
+    /// posture controller and cache the resulting confidence-gate parameters for the session.
+    /// Evaluating here — not per keystroke — matches the tuner's stride model (posture is a
+    /// slow, per-session property, not a per-word one) and keeps the typing path free of
+    /// storage reads. Switch off ⇒ standard parameters and no reads or writes at all.
+    private func refreshAdaptiveConfidencePosture() {
+        guard FeatureFlags.qwertyAdaptiveConfidenceRemoteEnabled else {
+            adaptiveConfidenceParameters = QwertyCorrectionTuner.standardParameters
+            return
+        }
+        let current = QwertyCorrectionTunerAccumulator.persistedPosture()
+        let next = QwertyCorrectionTuner.nextPosture(
+            current: current,
+            snapshot: QwertyCorrectionTunerAccumulator.currentSnapshot())
+        if next != current {
+            QwertyCorrectionTunerAccumulator.persist(posture: next)
+        }
+        adaptiveConfidenceParameters = QwertyCorrectionTuner.parameters(for: next)
     }
 
     private func recordTypingAction(_ event: TypingQualityCounters.Event) {
@@ -426,6 +454,7 @@ final class QwertyPageHost: NSObject {
             frequencyLexicon: frequencyLexicon,
             userRejected: autocorrectHistory.rejectedWords,
             isUserKnownWord: personalDictionary.isKnown(word),
+            confidenceParameters: adaptiveConfidenceParameters,
             personalBoost: personalDictionary.boost(for:),
             isPersonalCandidate: personalDictionary.isKnown(_:))
 
@@ -435,6 +464,7 @@ final class QwertyPageHost: NSObject {
             autocorrectHistory.recordCorrection(original: original, corrected: replacement)
             visibleCorrection = (original, replacement)
             TypingQualityCounters.increment(.correctionsApplied)
+            QwertyCorrectionTunerAccumulator.record(.correctionsApplied)
             pendingTouchSample = nil
             return .corrected(original: original, replacement: replacement)
         case .suggestOnly, .keep:
@@ -653,6 +683,7 @@ final class QwertyPageHost: NSObject {
         textDocumentProxy.insertText(revert.insertion)
         visibleCorrection = nil
         TypingQualityCounters.increment(.correctionReverts)
+        QwertyCorrectionTunerAccumulator.record(.correctionReverts)
         return true
     }
 
@@ -728,6 +759,7 @@ final class QwertyPageHost: NSObject {
             frequencyLexicon: frequencyLexicon,
             userRejected: autocorrectHistory.rejectedWords,
             isUserKnownWord: personalDictionary.isKnown(word),
+            confidenceParameters: adaptiveConfidenceParameters,
             personalBoost: personalDictionary.boost(for:),
             isPersonalCandidate: personalDictionary.isKnown(_:))
         let nextState = QwertySuggestionBarView.State.suggestions(evaluation.suggestionSlots)
@@ -735,6 +767,7 @@ final class QwertyPageHost: NSObject {
         _ = suggestionBar.show(nextState)
         if isNewImpression {
             TypingQualityCounters.increment(.suggestionsShown)
+            QwertyCorrectionTunerAccumulator.record(.suggestionsShown)
         }
         // Zero-dead-zone touch routing bias (owner note 4): reuses the completions this method
         // already computed above — no extra spell-checker work. Feeding it the RE-RANKED list
@@ -1180,6 +1213,7 @@ extension QwertyPageHost: QwertySuggestionBarViewDelegate {
             }
             recordAcceptance(of: word)
             TypingQualityCounters.increment(.suggestionsAccepted)
+            QwertyCorrectionTunerAccumulator.record(.suggestionsAccepted)
             // The typed word was replaced by the chip — its buffered final-letter tap was
             // part of the miss; it must not commit on the next key (review follow-up).
             pendingTouchSample = nil
@@ -1278,6 +1312,7 @@ extension QwertyPageHost: QwertyKeyboardViewGlideDelegate {
         _ = suggestionBar.show(glideState)
         if isNewImpression {
             TypingQualityCounters.increment(.suggestionsShown)
+            QwertyCorrectionTunerAccumulator.record(.suggestionsShown)
         }
         // No prefix-completion signal exists for a just-glided WHOLE word, so there is
         // nothing for QwertyTouchRouting to bias toward — clear the stale pre-glide bias

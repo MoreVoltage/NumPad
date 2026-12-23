@@ -91,6 +91,9 @@ class ViewController: UIViewController {
             // can't fire during the initial launch (before the splash/onboarding sequence completes).
             if self.launchFinished {
                 self.presentFirstRunUpsellIfNeeded()
+                if self.skipFirstRunFlowsForTesting == false {
+                    self.presentWhatsNewCampaignIfNeeded()
+                }
             }
         }
         handlePendingDeepLink()
@@ -159,11 +162,25 @@ class ViewController: UIViewController {
         self.handlePendingDeepLink()
         if skipFirstRunFlowsForTesting == false {
             presentFirstRunUpsellIfNeeded()
+            presentWhatsNewCampaignIfNeeded()
         }
         launchFinished = true
         #if DEBUG
         handleDebugLaunchArgumentRoutesIfNeeded()
         #endif
+    }
+
+    /// What’s New campaign: Features Guide wizard (once per campaign), notification soft-ask,
+    /// and the 24h review alert. Also drains a notification-tap action queued by AppDelegate.
+    private func presentWhatsNewCampaignIfNeeded() {
+        if let appDelegate = UIApplication.shared.delegate as? AppDelegate,
+           let action = appDelegate.pendingWhatsNewAction {
+            appDelegate.pendingWhatsNewAction = nil
+            WhatsNewCampaign.handlePendingNotificationAction(action, from: self)
+        }
+        WhatsNewCampaign.presentWizardIfNeeded(from: self)
+        WhatsNewPreprompt.presentIfNeeded(from: self)
+        WhatsNewCampaign.presentReviewIfNeeded(from: self)
     }
 
     /// Decides between the new 3-step interactive onboarding (fresh installs only, RC-gated) and the

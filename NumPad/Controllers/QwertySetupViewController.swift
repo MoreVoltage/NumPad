@@ -241,6 +241,11 @@ class QwertySetupViewController: TableViewController {
                 // only afterward. Epoch-tagged keyboard writes from before reset therefore fail
                 // closed even if their physical UserDefaults write lands late.
                 QwertyTouchPersonalizationPersistence.resetAll()
+                // The adaptive-confidence tuner state resets with the rest of the typing
+                // personalization: cleared counters put the tuner back at its cold-start
+                // evidence floor, i.e. the standard (shipped) correction posture. No epoch
+                // needed here — see QwertyCorrectionTunerAccumulator's concurrency note.
+                QwertyCorrectionTunerAccumulator.reset()
             })
         alert.addAction(UIAlertAction(
             title: NSLocalizedString("Cancel", comment: "QWERTY setup reset confirmation cancel"),

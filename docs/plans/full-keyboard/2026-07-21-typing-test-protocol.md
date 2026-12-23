@@ -27,6 +27,18 @@ suggestion chips, revert) is exercised the way a user exercises it.
 | 6 | `testBackspaceRevertsAutocorrect` | `teh ` (→ `The `), then ONE backspace | Exact: `Teh` — pinned mechanics: one backspace consumes the boundary char + corrected word and restores the original **without** a trailing space |
 | 7 | `testFastTypingBurstNoPhantomCapitals` | 20-word paragraph, continuous, no inserted delays | Zero uppercase after position 0 (targeted assert), then exact-string equality |
 
+### Touch-mechanics additions (2026-08-15 — `QwertyTouchTracker` overhaul)
+
+The native touch-mechanics overhaul (multitouch rollover, slide-to-retarget, layer slides —
+a pure `QwertyTouchTracker` driven from `QwertyKeyboardView`; VoiceOver keeps the legacy
+button path) added three tests to the same class:
+
+| # | Test | Guards |
+|---|------|--------|
+| 8 | `testSlideToRetargetCommitsReleasedKeyNotOrigin` | Press-at-coordinate on `t`, drag to `r`, release → `r` typed — the RELEASED key commits, never the origin (t→r chosen because neither has alternates, so no callout can claim the touch) |
+| 9 | `testLayerSlideFrom123ToDigitTypesDigitAndRestoresLetters` | Touch-down on `123` (down-activated layer switch), slide to `5`, release → `5` typed AND the letters layer restores itself without another tap |
+| 10 | `testFastAlternatingKeysBurstNoDroppedOrDuplicatedCharacters` | Maximum-speed alternating `t`/`r` coordinate taps (no label re-queries) → exactly 12 characters, verbatim — the tracker's per-touch bookkeeping never drops or doubles under speed |
+
 ### Run command (pinned destination is MANDATORY)
 
 ```bash
@@ -67,11 +79,16 @@ xcodebuild test -workspace NumPad.xcworkspace -scheme NumPad \
 - **Personal-dictionary protection (3 acceptances) + Reset Typing Personalization:** stateful
   and app-UI-dependent; automating it would leave persistent cross-run state → B9/B10.
 - **ALL-CAPS words:** caps-lock is a double-tap shift timing gesture; not automated → B8.
+- **TRUE concurrent rollover:** public XCUITest API cannot press two arbitrary coordinates
+  with independent, overlapping lifts (no multi-finger `XCUICoordinate`; `twoFingerTap`/
+  pinch neither place per-finger keys nor stagger releases). Commit-in-up-order semantics
+  are pinned by the pure state-machine suite (`NumPadTests/QwertyTouchTrackerTests` rollover
+  tests); real two-thumb behavior is device-only → B11.
 - Haptics/sound, glide typing (flag-dark), and typing *feel*/latency are device-only by nature.
 
 ---
 
-## Part B — Device protocol (manual, ~10 min)
+## Part B — Device protocol (manual, ~15 min)
 
 On a physical iPhone, in **Notes** (or the harness app's typing surface), NumPad keyboard active,
 QWERTY page frontmost. Type exactly the text shown; check PASS only if the expected outcome
@@ -89,8 +106,15 @@ matches exactly. Anything else → FAIL + a note (what appeared, verbatim).
 | 8 | Type an ALL-CAPS word: enable caps (double-tap shift), type `ASAP ` | Stays `ASAP` — acronym never autocorrected or downcased | ☐ | ☐ | |
 | 9 | Proper noun ×3: type `Zaneta ` three times (accept it as typed each time — tap the literal chip if a correction is offered) | By the 3rd acceptance the word is personally known: no correction attempt, and it ranks in the bar | ☐ | ☐ | |
 | 10 | App → Home → NumPad Type → **Reset Typing Personalization**, then repeat step 9 ONCE | Protection is gone: the word is treated as unknown again (correction/suggestion behavior back to step-9-first-try) | ☐ | ☐ | |
+| 11 | Two-thumb rollover burst: type `the quick brown fox` FAST with both thumbs, letting presses overlap (next key down before the last is up) | `The quick brown fox` — zero dropped letters, zero doubled letters, in order | ☐ | ☐ | |
+| 12 | Slide-to-retarget: touch `e`, keep the finger down, slide to `r`, release | `r` typed — the released key, never `e` | ☐ | ☐ | |
+| 13 | Slide-from-shift capital: touch shift, keep it down, slide to `a`, release | `A` typed (exactly one capital); shift returns to its prior state afterwards | ☐ | ☐ | |
+| 14 | 123-slide digit: touch `123`, keep it down, slide to `5`, release | `5` typed and the letters layer restores itself — no second tap needed | ☐ | ☐ | |
+| 15 | Slide-off-top cancel: touch any letter, drag the finger up off the top of the keyboard, release | Nothing typed; the key's press highlight clears | ☐ | ☐ | |
+| 16 | Alternates after the change: long-press `e` (≥0.4s), slide to `é` in the callout, release | `é` typed — the callout still claims the touch cleanly from the tracker | ☐ | ☐ | |
+| 17 | VoiceOver ON (Settings → Accessibility → VoiceOver): explore the QWERTY page, double-tap a few letters, space, backspace, `123` | Every key announces and activates via the legacy path — fully usable; turn VoiceOver OFF and confirm normal (tracker) typing resumes | ☐ | ☐ | |
 
-Time-box: ~10 minutes. If a step FAILs, finish the script anyway — later steps often localize
+Time-box: ~15 minutes. If a step FAILs, finish the script anyway — later steps often localize
 the mechanism.
 
 ---

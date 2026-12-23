@@ -260,6 +260,8 @@ struct QwertyProductionCorrectionEvaluator {
     func evaluate(word: String,
                   userRejected: Set<String> = [],
                   isUserKnownWord: Bool = false,
+                  confidenceParameters: QwertyCorrectionTuner.Parameters
+                      = QwertyCorrectionTuner.standardParameters,
                   personalBoost: (String) -> Int = { _ in 0 },
                   isPersonalCandidate: (String) -> Bool = { _ in false })
         -> QwertyCorrectionEvaluation {
@@ -320,7 +322,8 @@ struct QwertyProductionCorrectionEvaluator {
                 checkerIndex: checkerIndex,
                 candidateFrequencyRank: frequencyLexicon.rank(of: candidate),
                 runnerUpFrequencyRank: runner.flatMap(frequencyLexicon.rank(of:)),
-                isPersonalCandidate: isPersonalCandidate(candidate))
+                isPersonalCandidate: isPersonalCandidate(candidate),
+                confidenceParameters: confidenceParameters)
             applyPolicy = confidence == .autoApply
                 ? .autoApply(original: word, replacement: candidate)
                 : .suggestOnly(candidate: candidate)
@@ -400,7 +403,10 @@ extension QwertyAutocorrect {
                                   checkerIndex: Int,
                                   candidateFrequencyRank: Int?,
                                   runnerUpFrequencyRank: Int?,
-                                  isPersonalCandidate: Bool) -> QwertyCorrectionConfidence.Decision {
+                                  isPersonalCandidate: Bool,
+                                  confidenceParameters: QwertyCorrectionTuner.Parameters
+                                      = QwertyCorrectionTuner.standardParameters)
+        -> QwertyCorrectionConfidence.Decision {
         let features = QwertyCorrectionConfidence.Features(
             typedLength: word.count,
             editDistance: QwertyCorrectionConfidence.editDistance(word, candidate),
@@ -409,6 +415,6 @@ extension QwertyAutocorrect {
             runnerUpFrequencyRank: runnerUpFrequencyRank,
             isPersonalCandidate: isPersonalCandidate
         )
-        return QwertyCorrectionConfidence.decide(features)
+        return QwertyCorrectionConfidence.decide(features, parameters: confidenceParameters)
     }
 }

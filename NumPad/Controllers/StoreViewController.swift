@@ -73,6 +73,11 @@ class StoreViewController: TableViewController {
             didLogView = true
             Analytics.logEvent(name: "store_viewed", attributes: ["source": source])
         }
+        #if DEBUG
+        // Refresh the group-write canary readout (timestamp age, counter) on every reappearance —
+        // the keyboard may have written a new canary while the app was in the background.
+        tableView.reloadData()
+        #endif
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -294,6 +299,32 @@ class StoreViewController: TableViewController {
         }
     }
 
+    #if DEBUG
+    /// Detail line for the "Keyboard Group-Write Canary" debug row: the last canary the keyboard
+    /// extension managed to persist into `UserDefaults.group` — see writeGroupWriteCanary() in
+    /// Keyboard/KeyboardViewController.swift for the write side, the raw `debugCanary.` keys
+    /// (shared as literals; Constants in SharedExtensions.swift is deliberately untouched), and
+    /// the how-to-run steps. "Never written" after a keyboard appearance without Full Access is
+    /// itself the diagnostic answer: the extension couldn't persist to the app group.
+    private func groupWriteCanaryDetail() -> String {
+        let defaults = UserDefaults.group
+        guard defaults.object(forKey: "debugCanary.timestamp") != nil else {
+            return "Never written — build Debug, open the keyboard (switch to QWERTY), then return here."
+        }
+        let timestamp = Date(timeIntervalSince1970: defaults.double(forKey: "debugCanary.timestamp"))
+        let counter = defaults.integer(forKey: "debugCanary.counter")
+        let fullAccess = defaults.bool(forKey: "debugCanary.hadFullAccess")
+        let inProcess = defaults.bool(forKey: "debugCanary.inProcessReadbackOK")
+        let fresh = defaults.bool(forKey: "debugCanary.freshReadbackOK")
+        let when = DateFormatter.localizedString(from: timestamp, dateStyle: .medium, timeStyle: .medium)
+        let age = RelativeDateTimeFormatter().localizedString(for: timestamp, relativeTo: Date())
+        return "Last write: \(when) (\(age)) · #\(counter)\n"
+            + "Full Access at write: \(fullAccess ? "ON" : "OFF") · "
+            + "In-process readback: \(inProcess ? "OK" : "MISMATCH") · "
+            + "Fresh-instance readback: \(fresh ? "OK" : "MISMATCH")"
+    }
+    #endif
+
     private func showErrorAlert() {
         let alert = UIAlertController(title: nil, message: NSLocalizedString("Something went wrong. Please try again.", comment: "Generic purchase/restore error alert"), preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: NSLocalizedString("OK", comment: "Generic alert confirmation button"), style: .default))
@@ -331,7 +362,12 @@ extension StoreViewController {
         case .packs: return alaCartePacks.count
         case .restore: return 1
         case .featureFlags: return FeatureFlags.all.count
-        case .debug: return 3
+        case .debug:
+            #if DEBUG
+            return 4 // paywall toggle, simulate Pro, force locked, group-write canary readout
+            #else
+            return 3
+            #endif
         }
     }
 
@@ -410,6 +446,25 @@ extension StoreViewController {
             return cell
         case .debug:
             #if DEBUG
+            if indexPath.row == 3 {
+                // Read-only readout of the keyboard extension's app-group write canary — see
+                // writeGroupWriteCanary() in Keyboard/KeyboardViewController.swift for the write
+                // side and the how-to-run steps.
+                let reuseIdentifier = "DebugCanaryCell"
+                let cell = tableView.dequeueReusableCell(withIdentifier: reuseIdentifier) ?? Cell(style: .subtitle, reuseIdentifier: reuseIdentifier)
+                cell.selectionStyle = .none
+                cell.accessoryType = .none
+                cell.accessoryView = nil
+                cell.imageView?.image = UIImage(named: "keyboard")
+                cell.textLabel?.text = "Keyboard Group-Write Canary"
+                cell.textLabel?.numberOfLines = 0
+                cell.textLabel?.adjustsFontForContentSizeCategory = true
+                cell.detailTextLabel?.text = groupWriteCanaryDetail()
+                cell.detailTextLabel?.numberOfLines = 0
+                cell.detailTextLabel?.textColor = .secondaryLabel
+                cell.detailTextLabel?.adjustsFontForContentSizeCategory = true
+                return cell
+            }
             let reuseIdentifier = String(describing: SwitchCell.self)
             let cell = tableView.dequeueReusableCell(withIdentifier: reuseIdentifier) as? SwitchCell ?? SwitchCell(style: .default, reuseIdentifier: reuseIdentifier)
             cell.selectionStyle = .none

@@ -1,0 +1,5 @@
+r1 exit 0
+r2 exit 0
+o1 exit 0
+o2 exit 0
+o3 exit 0

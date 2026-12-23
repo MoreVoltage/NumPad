@@ -151,6 +151,8 @@ enum Constants: String {
     case firstV2LaunchTimestamp, earlyBirdEligibleUser, earlyBirdInitialized
     // Whether the in-app notifications pre-prompt has been shown (gates the system dialog; shown once).
     case updatesPrepromptShown
+    // Remote push: the last FCM registration token and PushTokenSync's delivery bookkeeping.
+    case fcmRegistrationToken, pushTokenSyncFingerprint, pushTokenSyncPending
     // Experimental feature flags — all OFF by default, surfaced for toggling only in
     // DEBUG/TestFlight builds (see FeatureFlags). Stored in the app group so the keyboard
     // extension reads the same value the app writes.
@@ -178,6 +180,10 @@ enum Constants: String {
     case newBuyerUpsellTriggerPending
     // Session-count milestone upsell (RC `upsell_after_sessions`), shown at most once.
     case sessionCount, sessionMilestoneUpsellShown
+    // What's New campaign (local notifications + Features Guide wizard + 24h review prompt).
+    // App target only — see WhatsNewCampaign / WhatsNewPreprompt.
+    case whatsNewCampaignID, whatsNewOpenedAt, whatsNewReviewPrompted, whatsNewPrepromptShown, whatsNewPreparedCampaignID
+    case whatsNewChipDismissedCampaignID
     // Keyboard lock-funnel counters (extension has no Firebase); flushed to one analytics event
     // per app foreground.
     case lockImpressions, lockedKeyTaps, storeDeeplinkOpens
@@ -230,6 +236,22 @@ enum Constants: String {
     // SettingsSync, never analytics-read, no export path; cleared by the same reset row and
     // guarded by the same qwertyPersonalizationEpoch.
     case qwertyTouchOffsets
+    // Adaptive-confidence tuner (QwertyCorrectionTuner / QwertyCorrectionTunerAccumulator):
+    // a JSON blob of five monotonic integer totals mirroring the tuner's typing-quality inputs
+    // (TypingQualityCounterStore drains its totals to analytics, so it can never feed the
+    // tuner's cumulative floor/stride logic), plus the persisted posture token. PRIVACY: same
+    // posture as qwertyPersonalDictionary above — integers and one token only, never typed
+    // text, never synced, never analytics-read. Extension-only writer; the app only clears
+    // both keys from the same Reset Typing Personalization row. NOT guarded by
+    // qwertyPersonalizationEpoch: the epoch protocol protects read-modify-write stores the
+    // app can reset mid-transaction, whereas here a lost race with a reset drops at most one
+    // increment or leaves a posture token the tuner's <30-corrections floor immediately
+    // demotes back to standard — fail-safe by construction.
+    case qwertyTunerCounters, qwertyTunerPosture
+    // Mirrored copy of the `qwerty_adaptive_confidence_enabled` Remote Config value — the
+    // qwertyGlideRemoteEnabled pattern above, except it defaults FALSE (this enables a
+    // not-yet-shipped behavior rather than killing a shipped one).
+    case qwertyAdaptiveConfidenceRemoteEnabled
     // Merged keyboard extension (owner decision 2026-07-09): which page — the numpad or the
     // folded-in QWERTY page — reopens on the next appearance (see KeyboardViewController.Page,
     // Keyboard target only; this file stores only the raw string).
@@ -622,6 +644,15 @@ struct UserPrefs {
     @UserDefault(key: Constants.qwertyTouchOffsets.rawValue, defaultValue: Data(), userDefaults: .group)
     static var qwertyTouchOffsetsData: Data
 
+    // Adaptive-confidence tuner state (see the Constants comment for the privacy/no-epoch
+    // rationale): JSON-coded QwertyCorrectionTunerAccumulator.Totals blob plus the persisted
+    // posture raw token (""/unknown decodes as .standard). Writes must NEVER be followed by
+    // `SettingsSync.post()` — the keyboard is the only writer and the only reader that matters.
+    @UserDefault(key: Constants.qwertyTunerCounters.rawValue, defaultValue: Data(), userDefaults: .group)
+    static var qwertyTunerCountersData: Data
+    @UserDefault(key: Constants.qwertyTunerPosture.rawValue, defaultValue: "", userDefaults: .group)
+    static var qwertyTunerPostureRaw: String
+
     @UserDefault(key: Constants.qwertyAutocorrectEnabled.rawValue, defaultValue: false, userDefaults: .group)
     static var qwertyAutocorrect: Bool
     @UserDefault(key: Constants.qwertySuggestionsEnabled.rawValue, defaultValue: true, userDefaults: .group)
@@ -768,6 +799,16 @@ struct FeatureFlags {
     /// (`qwertyGlideTyping`), which is OFF by default and forced off in App Store builds.
     @UserDefault(key: Constants.qwertyGlideRemoteEnabled.rawValue, defaultValue: true, userDefaults: .group)
     static var qwertyGlideRemoteEnabled: Bool
+
+    /// Mirrored copy of the `qwerty_adaptive_confidence_enabled` Remote Config value (see
+    /// `RemoteConfigManager.mirrorQwertyAdaptiveConfidenceKillSwitch`) — the Keyboard extension
+    /// has no Firebase Remote Config of its own. Unlike the kill-switch mirrors above this
+    /// defaults FALSE: it *enables* the adaptive confidence posture (QwertyCorrectionTuner),
+    /// a not-yet-shipped behavior, so nothing may activate before the app's first successful
+    /// fetch flips it on. Off ⇒ the keyboard uses QwertyCorrectionTuner.standardParameters,
+    /// byte-identical to the shipped confidence gate.
+    @UserDefault(key: Constants.qwertyAdaptiveConfidenceRemoteEnabled.rawValue, defaultValue: false, userDefaults: .group)
+    static var qwertyAdaptiveConfidenceRemoteEnabled: Bool
 
     /// Pure combinator: both the remote kill switch and the local experimental flag must be on.
     /// Self-contained (all state passed in) so it's unit-testable without touching UserDefaults
@@ -1842,18 +1883,60 @@ struct RemoteConfigManager {
             // true: the DARK posture lives in the local ff* flag (OFF by default, forced off in
             // App Store builds — Cerence patent US 7,706,616, active through 2026-12-21); the
             // remote side only exists to kill a bad DEBUG/TestFlight cohort server-side.
-            "qwerty_glide_typing_enabled": true as NSObject
+            "qwerty_glide_typing_enabled": true as NSObject,
+            // Enable switch for the adaptive correction-confidence posture (see
+            // QwertyCorrectionTuner / FeatureFlags.qwertyAdaptiveConfidenceRemoteEnabled and
+            // the mirroring in fetchAndActivate below). Defaults FALSE — the opposite of the
+            // kill switches above — because it turns ON a new behavior: until it is explicitly
+            // enabled in the Firebase console, the confidence gate keeps today's shipped
+            // standard parameters everywhere.
+            "qwerty_adaptive_confidence_enabled": false as NSObject,
+            // Backend endpoint for FCM registration-token delivery (see PushTokenSync). Empty by
+            // default: token sync stays inert until an https URL is published in the Firebase
+            // console, so this ships safely ahead of the backend.
+            "push_token_sync_endpoint": "" as NSObject
         ]
         rc.setDefaults(defaults)
     }
 
     func fetchAndActivate() {
-        rc.fetchAndActivate(completionHandler: { _, _ in
+        fetchAndActivate(expirationDuration: nil, completion: nil)
+    }
+
+    /// Fetch + activate, reporting whether activation actually installed a **new** config.
+    ///
+    /// Deliberately `fetch` + `activate` rather than `fetchAndActivate`: the combined call's
+    /// `.successFetchedFromRemote` only means "no error", so it is returned for a throttled,
+    /// network-free, entirely-unchanged fetch too. Only `activate`'s `changed` flag distinguishes
+    /// new config from cached — and the silent-push handler needs that distinction to report an
+    /// honest `UIBackgroundFetchResult` (claiming `.newData` every wake gets the app throttled
+    /// out of iOS's background-launch budget).
+    ///
+    /// - Parameters:
+    ///   - expirationDuration: cache TTL override, in seconds. Pass `0` from the silent-push path
+    ///     to bypass Firebase's 12h default `minimumFetchInterval`, which would otherwise serve a
+    ///     background wake from cache without ever hitting the network — defeating the whole point
+    ///     of pushing a kill switch. `nil` keeps the default interval for ordinary launches.
+    ///   - completion: called on the Firebase callback queue.
+    func fetchAndActivate(expirationDuration: TimeInterval?, completion: ((Bool) -> Void)?) {
+        let rc = self.rc
+        let finish: (Bool) -> Void = { changed in
             RemoteConfigManager.shared.mirrorLiveMathPreviewKillSwitch()
             RemoteConfigManager.shared.mirrorKeyPressAnimationKillSwitch()
             RemoteConfigManager.shared.mirrorFullKeyboardKillSwitch()
             RemoteConfigManager.shared.mirrorQwertyGlideKillSwitch()
-        })
+            RemoteConfigManager.shared.mirrorQwertyAdaptiveConfidenceSwitch()
+            completion?(changed)
+        }
+        let onFetch: (RemoteConfigFetchStatus, Error?) -> Void = { status, _ in
+            guard status == .success else { finish(false); return }
+            rc.activate { changed, _ in finish(changed) }
+        }
+        if let ttl = expirationDuration {
+            rc.fetch(withExpirationDuration: ttl, completionHandler: onFetch)
+        } else {
+            rc.fetch(completionHandler: onFetch)
+        }
     }
 
     /// Mirrors the NumPad Type RC kill switch into the shared app group, exactly like the two
@@ -1874,6 +1957,18 @@ struct RemoteConfigManager {
         let enabled = qwertyGlideTypingEnabled
         guard FeatureFlags.qwertyGlideRemoteEnabled != enabled else { return }
         FeatureFlags.qwertyGlideRemoteEnabled = enabled
+        SettingsSync.post()
+    }
+
+    /// Mirrors the adaptive-confidence enable switch into the shared app group, exactly like
+    /// `mirrorQwertyGlideKillSwitch` above — the Keyboard extension (which runs the tuner) has
+    /// no Firebase Remote Config of its own. Only posts `SettingsSync` when the value actually
+    /// changed. Named "Switch", not "KillSwitch": its default is false and flipping it ON is
+    /// the rollout action (see the configureDefaults comment).
+    private func mirrorQwertyAdaptiveConfidenceSwitch() {
+        let enabled = qwertyAdaptiveConfidenceEnabled
+        guard FeatureFlags.qwertyAdaptiveConfidenceRemoteEnabled != enabled else { return }
+        FeatureFlags.qwertyAdaptiveConfidenceRemoteEnabled = enabled
         SettingsSync.post()
     }
 
@@ -1950,9 +2045,18 @@ struct RemoteConfigManager {
     /// extension consumes the mirrored `FeatureFlags.qwertyGlideRemoteEnabled` value instead
     /// (see `mirrorQwertyGlideKillSwitch`), since it has no Remote Config of its own.
     var qwertyGlideTypingEnabled: Bool { rc["qwerty_glide_typing_enabled"].boolValue }
+    /// Enable switch for the adaptive correction-confidence posture. Read app-side only — the
+    /// Keyboard extension consumes the mirrored `FeatureFlags.qwertyAdaptiveConfidenceRemoteEnabled`
+    /// value instead (see `mirrorQwertyAdaptiveConfidenceSwitch`). Defaults false.
+    var qwertyAdaptiveConfidenceEnabled: Bool { rc["qwerty_adaptive_confidence_enabled"].boolValue }
     /// Production kill switch for the interactive first-run onboarding — app-side only, like
     /// `appIntentsEnabled` above (onboarding never runs in the Keyboard extension).
     var onboardingEnabled: Bool { rc["onboarding_enabled"].boolValue }
+    /// Backend endpoint `PushTokenSync` POSTs FCM registration tokens to. Empty (the default)
+    /// keeps token sync completely inert — no network, no retries — so this can ship before the
+    /// backend exists, and the backend can be moved or killed without an App Store release.
+    /// Must be https; anything else is ignored.
+    var pushTokenSyncEndpoint: String { rc["push_token_sync_endpoint"].stringValue }
 }
 #else
 // Fallback stub for targets without Remote Config (e.g., the Keyboard extension)
@@ -1961,6 +2065,7 @@ struct RemoteConfigManager {
     static func start() { _ = Analytics.start }
     func configureDefaults() {}
     func fetchAndActivate() {}
+    func fetchAndActivate(expirationDuration: TimeInterval?, completion: ((Bool) -> Void)?) { completion?(false) }
     var priceCopy: String { "" }
     var defaultTheme: KeyboardTheme { .white }
     var defaultPack: KeyboardType { .default }
@@ -1970,6 +2075,8 @@ struct RemoteConfigManager {
     var firstRunUpsellEnabled: Bool { true }
     var upsellAfterSessions: Int { 8 }
     var earlyBirdWindowHours: Double { 72 }
+    // The keyboard extension never registers for remote push, so token sync is always off here.
+    var pushTokenSyncEndpoint: String { "" }
     // Not consumed in the extension (the drag-reorder editor is app-side only), but stubbed for
     // symmetry with the real implementation above.
     var customKeyboardDragReorderEnabled: Bool { true }
@@ -1984,6 +2091,10 @@ struct RemoteConfigManager {
     // Not consumed in the extension (it reads the mirrored FeatureFlags.qwertyGlideRemoteEnabled
     // instead), but stubbed for symmetry with the real implementation above.
     var qwertyGlideTypingEnabled: Bool { true }
+    // Not consumed in the extension (it reads the mirrored
+    // FeatureFlags.qwertyAdaptiveConfidenceRemoteEnabled instead), but stubbed for symmetry.
+    // False, matching the Remote Config default — this is an enable switch, not a kill switch.
+    var qwertyAdaptiveConfidenceEnabled: Bool { false }
     // Not consumed in the extension (onboarding is app-side only), but stubbed for symmetry.
     var onboardingEnabled: Bool { true }
 }

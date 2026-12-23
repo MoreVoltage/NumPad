@@ -51,6 +51,7 @@ class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedback {
     /// always draws on top) and toggled hidden/visible rather than added/removed — it's shown and
     /// hidden far more often than any overlay.
     private var mathPreviewChip: MathPreviewChipView?
+    private var whatsNewPromoChip: WhatsNewPromoChipView?
     /// The decision backing whatever the chip currently shows, so a tap knows exactly what raw text
     /// to delete and what to insert without re-parsing.
     private var pendingMathPreviewDecision: MathPreviewChip.Decision?
@@ -168,6 +169,7 @@ class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedback {
         // Installed after the first reloadItems() (which creates the key grid) so the chip is
         // always the last subview added — guaranteeing it draws on top of the keys.
         installMathPreviewChip()
+        installWhatsNewPromoChip()
         // Raise directly into the QWERTY page when it was the last-used page and the gate still
         // passes (owner decision 2026-07-09); falls back to (and stays on) the numpad otherwise.
         // No-op when the feature is off — `currentPage` never leaves `.numpad`.
@@ -190,7 +192,9 @@ class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedback {
             self.applyDefaultHeight()
             // Theme or the Live Math Preview toggle may have changed.
             self.mathPreviewChip?.applyTheme()
+            self.whatsNewPromoChip?.applyTheme()
             self.scheduleMathPreviewRefresh()
+            self.refreshWhatsNewPromoChip()
             // Profile activation can enable/disable kiosk enforcement while the keyboard remains
             // visible in Split View. Reconcile the persisted clock and monitor immediately.
             if self.kioskMonitorLifecycle.permitsMonitorStart {
@@ -241,6 +245,12 @@ class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedback {
         heightConstraint?.isActive = false
         heightConstraint = nil
         applyDefaultHeight()
+        refreshWhatsNewPromoChip()
+
+        #if DEBUG
+        // DEBUG-only persistence diagnostic — see writeGroupWriteCanary() at the bottom of this file.
+        writeGroupWriteCanary()
+        #endif
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -859,6 +869,65 @@ private extension KeyboardViewController {
         mathPreviewChip = chip
     }
 
+    /// Full-width What's New promo banner above the keys. Installed after the grid (and after the
+    /// math chip) so it draws on top; visibility is gated by `WhatsNewPromo.shouldShowKeyboardPromo`.
+    func installWhatsNewPromoChip() {
+        guard whatsNewPromoChip == nil, let container = self.inputView else { return }
+        let chip = WhatsNewPromoChipView()
+        chip.delegate = self
+        chip.onUserActivity = { [weak self] in self?.recordKioskActivity() }
+        chip.isHidden = true
+        chip.alpha = 0
+        container.addSubview(chip)
+        chip.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            chip.topAnchor.constraint(equalTo: container.topAnchor, constant: 6),
+            chip.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 8),
+            chip.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -8),
+            chip.heightAnchor.constraint(equalToConstant: 32)
+        ])
+        whatsNewPromoChip = chip
+        refreshWhatsNewPromoChip()
+    }
+
+    func refreshWhatsNewPromoChip() {
+        let mathVisible = mathPreviewChip?.isHidden == false
+        guard currentPage == .numpad,
+              !isFloatingKeyboard,
+              !isAnyOverlayPresented,
+              !mathVisible,
+              WhatsNewPromo.shouldShowKeyboardPromo
+        else {
+            hideWhatsNewPromoChip()
+            return
+        }
+        showWhatsNewPromoChip()
+    }
+
+    private func showWhatsNewPromoChip() {
+        guard let chip = whatsNewPromoChip else { return }
+        chip.applyTheme()
+        guard chip.isHidden else { return }
+        chip.isHidden = false
+        if UIAccessibility.isReduceMotionEnabled {
+            chip.alpha = 1
+        } else {
+            UIView.animate(withDuration: 0.15) { chip.alpha = 1 }
+        }
+    }
+
+    private func hideWhatsNewPromoChip() {
+        guard let chip = whatsNewPromoChip, !chip.isHidden else { return }
+        if UIAccessibility.isReduceMotionEnabled {
+            chip.alpha = 0
+            chip.isHidden = true
+        } else {
+            UIView.animate(withDuration: 0.15, animations: { chip.alpha = 0 }, completion: { _ in
+                chip.isHidden = true
+            })
+        }
+    }
+
     /// Cheap synchronous guard, then a tiny debounce before the real parse/evaluate. Call on every
     /// `textDidChange`/`selectionDidChange`. A failed guard hides the chip immediately (no
     /// debounce, no timer allocation) — it must never linger once the trailing text can't possibly
@@ -905,6 +974,8 @@ private extension KeyboardViewController {
         }
         pendingMathPreviewDecision = decision
         chip.setResultText(decision.displayText)
+        // Math preview and the What's New promo share the top band — math wins while active.
+        hideWhatsNewPromoChip()
         guard chip.isHidden else { return } // already visible — text just updated above, no re-animate
         chip.isHidden = false
         if UIAccessibility.isReduceMotionEnabled {
@@ -920,12 +991,19 @@ private extension KeyboardViewController {
         mathPreviewDebounceTimer?.invalidate()
         mathPreviewDebounceTimer = nil
         pendingMathPreviewDecision = nil
-        guard let chip = mathPreviewChip, !chip.isHidden else { return }
+        guard let chip = mathPreviewChip, !chip.isHidden else {
+            refreshWhatsNewPromoChip()
+            return
+        }
         if UIAccessibility.isReduceMotionEnabled {
             chip.alpha = 0
             chip.isHidden = true
+            refreshWhatsNewPromoChip()
         } else {
-            UIView.animate(withDuration: 0.15, animations: { chip.alpha = 0 }, completion: { _ in chip.isHidden = true })
+            UIView.animate(withDuration: 0.15, animations: { chip.alpha = 0 }, completion: { [weak self] _ in
+                chip.isHidden = true
+                self?.refreshWhatsNewPromoChip()
+            })
         }
     }
 
@@ -981,6 +1059,7 @@ private extension KeyboardViewController {
                                      topInset: CGFloat = 8,
                                      heightFraction: CGFloat = overlayBandFraction) -> Bool {
         guard let container = self.inputView else { return false }
+        hideWhatsNewPromoChip()
         if usesSidePanelOverlays {
             return installOverlayBeside(overlay, in: container)
         }
@@ -1002,6 +1081,7 @@ private extension KeyboardViewController {
     /// re-pin the key grid to its leading edge. The keys stay full-height and tappable, and
     /// Tax/Tip input routing works exactly as in the top-band layout.
     private func installOverlayBeside(_ overlay: UIView, in container: UIView) -> Bool {
+        hideWhatsNewPromoChip()
         overlay.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(overlay)
         stackTrailingConstraint?.isActive = false
@@ -1188,6 +1268,7 @@ private extension KeyboardViewController {
         guard availablePage != currentPage else { return }
         dismissOverlays()
         hideMathPreviewChip()
+        refreshWhatsNewPromoChip()
         currentPage = availablePage
         if persist { UserPrefs.keyboardPageRaw = availablePage.rawValue }
         switch availablePage {
@@ -1483,6 +1564,21 @@ extension KeyboardViewController: ResultTapeViewDelegate {
     }
 }
 
+// MARK: - What's New promo chip
+extension KeyboardViewController: WhatsNewPromoChipViewDelegate {
+    func whatsNewPromoChipViewDidTapOpen(_ view: WhatsNewPromoChipView) {
+        if openContainerApp(WhatsNewPromo.featuresGuideURL) {
+            // Optimistic hide — app stamps wizard completion; SettingsSync also refreshes.
+            hideWhatsNewPromoChip()
+        }
+    }
+
+    func whatsNewPromoChipViewDidTapDismiss(_ view: WhatsNewPromoChipView) {
+        WhatsNewPromo.dismissKeyboardPromo()
+        hideWhatsNewPromoChip()
+    }
+}
+
 // MARK: - Live Math Preview chip
 extension KeyboardViewController: MathPreviewChipViewDelegate {
     /// Insert the chip's result exactly as the "=" key would (delete the matched trailing
@@ -1497,3 +1593,60 @@ extension KeyboardViewController: MathPreviewChipViewDelegate {
         hideMathPreviewChip()
     }
 }
+
+#if DEBUG
+// MARK: - Group-write canary (DEBUG persistence diagnostic)
+extension KeyboardViewController {
+    /// DEBUG-only diagnostic: can the keyboard EXTENSION *write* to the shared app-group
+    /// `UserDefaults` (`UserDefaults.group`) without Full Access? All typing-personalization
+    /// persistence assumes it can; Apple's docs suggest reads are allowed but writes may be
+    /// blocked without Full Access. This stamps a canary on every keyboard appearance; the
+    /// container app displays whatever actually landed (Store screen → Debug section →
+    /// "Keyboard Group-Write Canary").
+    ///
+    /// How to run:
+    ///   (a) Build the Debug configuration to a device.
+    ///   (b) Settings → General → Keyboard → Keyboards → NumPad → toggle Allow Full Access OFF.
+    ///   (c) Open the keyboard in any app, switch to QWERTY (each appearance writes one canary).
+    ///   (d) Open the NumPad app → store screen → Debug section → read the canary row.
+    ///   Repeat (b)–(d) with Full Access ON and compare timestamp/counter/readback results.
+    ///
+    /// Keys are raw `debugCanary.`-prefixed strings written via `UserDefaults.group` directly,
+    /// NOT new `Constants` cases: `Constants` lives in SharedExtensions.swift (shared release
+    /// code this diagnostic deliberately leaves untouched), and a DEBUG-only disposable
+    /// diagnostic doesn't warrant a permanent shared key. The app-side readout
+    /// (StoreViewController.swift) uses the same literal strings.
+    private func writeGroupWriteCanary() {
+        let defaults = UserDefaults.group
+        let timestamp = Date().timeIntervalSince1970
+        let counter = defaults.integer(forKey: "debugCanary.counter") + 1
+        let fullAccessAtWrite = hasFullAccess
+
+        defaults.set(timestamp, forKey: "debugCanary.timestamp")
+        defaults.set(counter, forKey: "debugCanary.counter")
+        defaults.set(fullAccessAtWrite, forKey: "debugCanary.hadFullAccess")
+        defaults.synchronize()
+
+        // In-process readback. Caveat: the same `UserDefaults` instance can answer from its
+        // in-memory cache and report success even if the sandbox rejected the on-disk write —
+        // so this result alone can mask a failure...
+        let inProcessMatched = defaults.double(forKey: "debugCanary.timestamp") == timestamp
+            && defaults.integer(forKey: "debugCanary.counter") == counter
+
+        // ...therefore ALSO read back through a fresh `UserDefaults(suiteName:)` instance,
+        // which has no warm cache for these keys and must consult the shared store. The suite
+        // name mirrors `UserDefaults.group` (SharedExtensions.swift).
+        var freshInstanceMatched = false
+        if let fresh = UserDefaults(suiteName: "group.morevoltage.numpad.container") {
+            freshInstanceMatched = fresh.double(forKey: "debugCanary.timestamp") == timestamp
+                && fresh.integer(forKey: "debugCanary.counter") == counter
+        }
+
+        // Both verdicts ride along in the same store. If the store is genuinely unwritable the
+        // app sees no canary at all ("never written") — which is itself the diagnostic answer.
+        defaults.set(inProcessMatched, forKey: "debugCanary.inProcessReadbackOK")
+        defaults.set(freshInstanceMatched, forKey: "debugCanary.freshReadbackOK")
+        defaults.synchronize()
+    }
+}
+#endif
