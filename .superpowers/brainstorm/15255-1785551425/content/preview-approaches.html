@@ -1,0 +1,107 @@
+<style>
+  .cards { grid-template-columns: repeat(3, minmax(260px, 1fr)); align-items: stretch; }
+  .card { display:flex; flex-direction:column; }
+  .card-image { padding: 18px; min-height: 330px; background:#f5f6f6; }
+  .card-body { flex:1; }
+  .recommended { display:inline-block; padding:4px 9px; border-radius:999px; background:#d8f2ea; color:#12634e; font-size:12px; font-weight:700; letter-spacing:.04em; }
+  .ipad { background:white; border:1px solid #d8dddd; border-radius:18px; padding:14px; box-shadow:0 8px 24px rgba(20,32,28,.08); }
+  .screen-title { font-size:13px; font-weight:700; color:#1f2a27; margin-bottom:9px; }
+  .context { display:flex; gap:6px; margin-bottom:12px; }
+  .pill { font-size:10px; padding:4px 7px; border-radius:999px; background:#edf0ef; color:#5b6663; }
+  .pill.active { background:#dcefe9; color:#17664f; font-weight:700; }
+  .dock { border:1px solid #cfd6d3; background:#eef0ef; border-radius:12px; padding:10px; }
+  .dock-label { font-size:9px; letter-spacing:.12em; color:#68736f; margin-bottom:8px; }
+  .keyboard { display:grid; grid-template-columns:repeat(4,1fr); gap:4px; align-items:stretch; }
+  .keyboard.narrow { width:80%; margin:auto; }
+  .key { height:23px; border-radius:5px; background:#fff; border:1px solid #d9dddc; font-size:9px; display:flex; align-items:center; justify-content:center; color:#424b48; }
+  .key.ghost { color:transparent; background:#f9faf9; }
+  .measure { height:4px; width:80%; margin:8px auto 0; background:#168364; border-radius:99px; position:relative; }
+  .measure:before,.measure:after { content:''; position:absolute; width:1px; height:8px; background:#168364; top:-2px; }
+  .measure:before{left:0}.measure:after{right:0}
+  .facts { display:flex; justify-content:center; gap:6px; margin-top:8px; flex-wrap:wrap; }
+  .fact { font-size:9px; padding:4px 6px; background:#fff; border:1px solid #d7dcda; border-radius:6px; color:#4c5652; }
+  .styled .dock { background:#243331; }
+  .styled .key { background:#dbb75c; border-color:#e6ca82; color:#201e17; box-shadow:0 1px 0 rgba(0,0,0,.25); }
+  .styled .dock-label { color:#d8e2df; }
+  .diagram { padding:18px 10px; }
+  .diagram-row { display:grid; grid-template-columns:96px 1fr; gap:10px; align-items:center; margin:9px 0; }
+  .diagram-label { font-size:10px; color:#66716d; text-align:right; }
+  .diagram-bar { height:26px; border-radius:7px; background:#e3e7e5; border:1px solid #d3d9d6; }
+  .diagram-bar.w80 { width:80%; margin:auto; background:#d9eee7; border-color:#91c8b7; }
+  .diagram-bar.hregular { height:42px; }
+  .diagram-note { text-align:center; font-size:10px; color:#4d5955; margin-top:14px; }
+  @media(max-width:900px){.cards{grid-template-columns:1fr}}
+</style>
+
+<h2>How should the in-app keyboard preview communicate changes?</h2>
+<p class="subtitle">All three avoid screenshots. Click the direction that best balances honesty and usefulness.</p>
+
+<div class="cards">
+  <div class="card" data-choice="contextual-schematic" onclick="toggleSelect(this)">
+    <div class="card-image">
+      <span class="recommended">RECOMMENDED</span>
+      <div class="ipad" style="margin-top:12px">
+        <div class="screen-title">Size &amp; feel</div>
+        <div class="context"><span class="pill">Keys</span><span class="pill active">Width</span><span class="pill">Height</span></div>
+        <div class="dock">
+          <div class="dock-label">LAYOUT PREVIEW · SCHEMATIC</div>
+          <div class="keyboard narrow">
+            <div class="key">1</div><div class="key">2</div><div class="key">3</div><div class="key">⌫</div>
+            <div class="key">4</div><div class="key">5</div><div class="key">6</div><div class="key">.</div>
+            <div class="key">7</div><div class="key">8</div><div class="key">9</div><div class="key">↵</div>
+            <div class="key ghost">x</div><div class="key">0</div><div class="key ghost">x</div><div class="key">ABC</div>
+          </div>
+          <div class="measure"></div>
+          <div class="facts"><span class="fact">80% width</span><span class="fact">Regular height</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="card-body">
+      <h3>A. Contextual schematic</h3>
+      <p>Neutral by default. The current editor alone becomes truthful: width on Size &amp; Feel, keys in Choose Keys, composition in Letters, styling in Appearance.</p>
+    </div>
+  </div>
+
+  <div class="card" data-choice="styled-simulation" onclick="toggleSelect(this)">
+    <div class="card-image styled">
+      <div class="ipad">
+        <div class="screen-title">Size &amp; feel</div>
+        <div class="context"><span class="pill">Keys</span><span class="pill active">Width</span><span class="pill">Height</span></div>
+        <div class="dock">
+          <div class="dock-label">KEYBOARD PREVIEW</div>
+          <div class="keyboard narrow">
+            <div class="key">1</div><div class="key">2</div><div class="key">3</div><div class="key">⌫</div>
+            <div class="key">4</div><div class="key">5</div><div class="key">6</div><div class="key">.</div>
+            <div class="key">7</div><div class="key">8</div><div class="key">9</div><div class="key">↵</div>
+            <div class="key"></div><div class="key">0</div><div class="key"></div><div class="key">ABC</div>
+          </div>
+          <div class="facts"><span class="fact">Gold theme</span><span class="fact">80% width</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="card-body">
+      <h3>B. Styled simulation</h3>
+      <p>Continues approximating every setting everywhere. Attractive, but users may still interpret spacing, typography, and key proportions as exact.</p>
+    </div>
+  </div>
+
+  <div class="card" data-choice="property-diagram" onclick="toggleSelect(this)">
+    <div class="card-image">
+      <div class="ipad">
+        <div class="screen-title">Size &amp; feel</div>
+        <div class="context"><span class="pill">Keys</span><span class="pill active">Width</span><span class="pill">Height</span></div>
+        <div class="dock diagram">
+          <div class="dock-label">KEYBOARD SETTINGS</div>
+          <div class="diagram-row"><div class="diagram-label">Width</div><div class="diagram-bar w80"></div></div>
+          <div class="diagram-row"><div class="diagram-label">Height</div><div class="diagram-bar hregular"></div></div>
+          <div class="diagram-row"><div class="diagram-label">Layout</div><div class="diagram-bar"></div></div>
+          <div class="diagram-note">80% · Regular · NumPad</div>
+        </div>
+      </div>
+    </div>
+    <div class="card-body">
+      <h3>C. Property diagram</h3>
+      <p>Most honest and easiest to maintain, but less immediate because it no longer resembles a keyboard.</p>
+    </div>
+  </div>
+</div>
